@@ -90,6 +90,12 @@ fieldset label > input { margin: 0; }
 .tag { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.55rem; border-radius: 1rem; background: var(--tint); color: var(--text); }
 .tag svg { width: 0.8rem; height: 0.8rem; fill: var(--red); stroke: var(--red); }
 
+/* Top */
+.ranked { grid-template-columns: 2rem minmax(0, 1fr); }
+.rank { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--tint); font-weight: 700; font-size: 0.9rem; }
+.rank.high { background: var(--accent); color: var(--on-accent); }
+.planned { margin-top: 0.5rem; }
+
 /* Plan */
 .sitting { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: var(--gap); padding-top: var(--gap); border-top: 1px solid var(--line); }
 .meal { text-transform: capitalize; color: var(--muted); }
@@ -100,7 +106,7 @@ fieldset label > input { margin: 0; }
 #message { position: sticky; top: 0.5rem; z-index: 2; margin-bottom: var(--gap); padding: 0.6rem var(--pad); border-radius: 0.6rem; background: #c62828; color: #fff; }
 
 nav { position: fixed; inset: auto 0 0; z-index: 2; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-nav div { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 40rem; margin: 0 auto; }
+nav div { display: grid; grid-template-columns: repeat(4, 1fr); max-width: 40rem; margin: 0 auto; }
 nav button { flex-direction: column; gap: 0.15rem; min-height: 3.75rem; border: 0; border-radius: 0; background: none; font-size: 0.8rem; color: var(--muted); }
 nav button.on { color: var(--accent); font-weight: 600; }
 nav button:focus-visible { outline-offset: -3px; }

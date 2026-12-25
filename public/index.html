@@ -14,6 +14,7 @@
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/></symbol>
     <symbol id="i-vote" viewBox="0 0 24 24"><path d="M6 3v5a3 3 0 0 0 6 0V3M9 3v18M18 21V3c-3 2-4 5-4 10h4"/></symbol>
     <symbol id="i-plan" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-top" viewBox="0 0 24 24"><path d="M5 21v-7M12 21V4M19 21V10"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5C5 15.5 3 12 3 8.8A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 9 2.3c0 3.2-2 6.7-9 11.7z"/></symbol>
   </svg>
@@ -72,6 +73,10 @@
       </details>
     </section>
 
+    <section id="view-top" hidden>
+      <ol id="top" class="list"></ol>
+    </section>
+
     <section id="view-plan" hidden>
       <div class="card"><div class="row">
         <label>Meals per day
@@ -93,6 +98,7 @@
   <nav aria-label="Main"><div>
     <button data-view="join"><span class="icon"><svg><use href="#i-user"/></svg></span>Me</button>
     <button data-view="vote"><span class="icon"><svg><use href="#i-vote"/></svg></span>Vote</button>
+    <button data-view="top"><span class="icon"><svg><use href="#i-top"/></svg></span>Top</button>
     <button data-view="plan"><span class="icon"><svg><use href="#i-plan"/></svg><span id="badge" hidden></span></span>Plan</button>
   </div></nav>
   <script type="module" src="/app.js"></script>

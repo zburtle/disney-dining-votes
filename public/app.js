@@ -118,7 +118,7 @@ function render() {
   const errors = schedule.alerts.filter(a => a.level === 'error').length;
   $('#badge').hidden = !errors;
   $('#badge').textContent = errors;
-  ({ join: renderJoin, vote: renderVote, plan: renderPlan })[view]();
+  ({ join: renderJoin, vote: renderVote, top: renderTop, plan: renderPlan })[view]();
 }
 
 function renderJoin() {
@@ -205,6 +205,31 @@ function renderVote() {
       el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')),
       mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null))));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
+}
+
+function renderTop() {
+  const names = new Map(state.people.map(p => [p.id, p.name]));
+  const places = new Map(state.restaurants.map(r => [r.id, r]));
+  const { ranked, score, sittings } = schedule;
+  $('#top').replaceChildren(...ranked.map(rid => {
+    const fans = state.people.filter(p => state.votes[p.id]?.[rid]).sort((a, b) => state.votes[b.id][rid] - state.votes[a.id][rid]);
+    const musts = fans.filter(p => state.votes[p.id][rid] === MUST).length;
+    const wants = fans.length - musts;
+    const tables = sittings.filter(s => s.restaurantId === rid);
+    const missing = fans.length - tables.reduce((n, s) => n + s.people.length, 0);
+    const rank = 1 + ranked.filter(other => score(other) > score(rid)).length; // ties share a place
+    return el('li', { className: 'card ranked' },
+      el('span', { className: rank <= 3 ? 'rank high' : 'rank' }, String(rank)),
+      el('div', {},
+        el('strong', {}, places.get(rid).name),
+        el('small', {}, [placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`].filter(Boolean).join(' · ')),
+        el('small', { className: 'fans' }, ...fans.map(p => el('span', { className: 'tag' },
+          state.votes[p.id][rid] === MUST ? icon('heart') : null, names.get(p.id)))),
+        el('small', { className: 'planned' }, tables.length
+          ? `Planned: ${tables.map(s => `${formatDay(s.date)} ${s.meal}`).join('; ')}${missing ? ` (${missing} left out)` : ''}`
+          : 'Not in the plan')));
+  }));
+  if (!ranked.length) $('#top').append(el('li', { className: 'card' }, 'No votes yet. The favorites appear here as people vote.'));
 }
 
 function renderPlan() {

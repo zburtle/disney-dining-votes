@@ -25,6 +25,8 @@ party code travels unprotected.
 Settings: `PORT` (3000), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (none: anyone
 with the address can edit).
 
+The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want as 1.
+
 ## How the plan works
 
 - Each person gets as many of their **Must** picks as their dates allow, then as many **Want**
