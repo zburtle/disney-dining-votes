@@ -70,6 +70,21 @@ fieldset label > input { margin: 0; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; min-height: 2.5rem; border-radius: 1.4rem; }
 .votes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.meals { display: grid; grid-template-rows: 1fr; }
+.meals > div { min-height: 0; padding-top: 0.6rem; }
+.meal-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; margin-top: 0.35rem; }
+.meal-button { min-height: 2.5rem; padding: 0.3rem; border-radius: 1.4rem; font-size: 0.9rem; text-transform: capitalize; }
+.meal-button.on { border-color: var(--accent); background: var(--tint); color: var(--accent); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .appear { animation: open 0.2s ease-out; }
+  .appear > div { animation: clip 0.2s; }
+  .appear button { animation: pop 0.2s ease-out backwards; }
+  .appear button:nth-child(2) { animation-delay: 0.05s; }
+  .appear button:nth-child(3) { animation-delay: 0.1s; }
+}
+@keyframes open { from { grid-template-rows: 0fr; } }
+@keyframes clip { from, to { overflow: hidden; } from { padding-top: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(-0.4rem) scale(0.92); } }
 .vote.on svg { stroke-width: 2.6; }
 .fans { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
 .tag { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.55rem; border-radius: 1rem; background: var(--tint); color: var(--text); }

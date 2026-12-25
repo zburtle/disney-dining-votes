@@ -1,7 +1,7 @@
 # Disney World dining vote
 
 A small mobile web app for a large party: everyone enters their name and trip dates, votes on
-restaurants (**Want** or **Must**), and the plan arranges meals by date and flags what can't work.
+restaurants (**Want** or **Must**, for any meal or only the ones they pick), and the plan arranges meals by date and flags what can't work.
 It has no dependencies beyond Node 18 or newer.
 
 ## Run

@@ -16,9 +16,9 @@ const files = {
 };
 
 export async function createApp({ dataFile, partyCode = '' }) {
-  let data = { people: [], votes: {}, custom: [], maxPerDay: 2 };
+  let data = { people: [], votes: {}, meals: {}, custom: [], maxPerDay: 2 };
   try {
-    data = JSON.parse(await readFile(dataFile, 'utf8'));
+    data = { ...data, ...JSON.parse(await readFile(dataFile, 'utf8')) };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error; // never overwrite a file we can't read
   }
@@ -71,11 +71,19 @@ export async function createApp({ dataFile, partyCode = '' }) {
       findPerson(id);
       data.people = data.people.filter(p => p.id !== id);
       delete data.votes[id];
+      delete data.meals[id];
     } else if (method === 'PUT' && kind === 'votes') {
       findPerson(body.personId);
-      if (!state().restaurants.some(r => r.id === body.restaurantId)) fail(404, 'No such restaurant.');
+      const restaurant = state().restaurants.find(r => r.id === body.restaurantId) || fail(404, 'No such restaurant.');
       if (![0, WANT, MUST].includes(body.value)) fail(400, 'Bad vote.');
+      // Which meals they'd go for; none picked means any.
+      const picked = body.meals ?? [];
+      if (!Array.isArray(picked) || picked.some(m => !restaurant.meals.includes(m))) fail(400, 'That meal is not served there.');
+      const meals = restaurant.meals.filter(m => picked.includes(m));
       const mine = (data.votes[body.personId] ||= {});
+      const myMeals = (data.meals[body.personId] ||= {});
+      if (body.value && meals.length) myMeals[body.restaurantId] = meals;
+      else delete myMeals[body.restaurantId];
       if (body.value) mine[body.restaurantId] = body.value;
       else delete mine[body.restaurantId];
     } else if (method === 'POST' && kind === 'restaurants') {

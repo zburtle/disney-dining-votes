@@ -13,6 +13,7 @@ let area = 'All';
 let editing = false;
 let seen = '';
 let schedule = null;
+let opened = ''; // restaurant whose meal buttons should animate in
 let order = null; // restaurant order, kept still while someone is voting
 
 // Everything typed by people goes in as text nodes, never as HTML.
@@ -154,6 +155,7 @@ function renderVote() {
   $('#area-list').replaceChildren(...areas.slice(2).map(a => el('option', { value: a })));
 
   const mine = state.votes[me] || {};
+  const myMeals = rid => state.meals[me]?.[rid] || [];
   const search = $('#search').value.trim().toLowerCase();
   const names = new Map(state.people.map(p => [p.id, p.name]));
   const fans = rid => Object.entries(state.votes).filter(([, v]) => v[rid]);
@@ -169,11 +171,27 @@ function renderVote() {
   const voteButton = (r, value, name, label) => el('button', {
     className: mine[r.id] === value ? 'vote on' : 'vote',
     ariaPressed: String(mine[r.id] === value),
-    onclick: () => {
+    onclick: async () => {
       if (!me) { view = 'join'; render(); show('Join or pick your name first.'); return; }
-      change('PUT', 'votes', { personId: me, restaurantId: r.id, value: mine[r.id] === value ? 0 : value });
+      if (!mine[r.id]) opened = r.id;
+      await change('PUT', 'votes', { personId: me, restaurantId: r.id, value: mine[r.id] === value ? 0 : value, meals: myMeals(r.id) });
+      if (opened === r.id) opened = '';
     },
   }, icon(name), label);
+
+  const mealPicker = r => {
+    const picked = myMeals(r.id);
+    return el('div', { className: opened === r.id ? 'meals appear' : 'meals' }, el('div', {},
+      el('small', {}, picked.length ? 'Only for:' : 'Any meal, or pick:'),
+      el('div', { className: 'meal-buttons' }, ...r.meals.map(meal => el('button', {
+        className: picked.includes(meal) ? 'meal-button on' : 'meal-button',
+        ariaPressed: String(picked.includes(meal)),
+        onclick: () => change('PUT', 'votes', {
+          personId: me, restaurantId: r.id, value: mine[r.id],
+          meals: picked.includes(meal) ? picked.filter(m => m !== meal) : [...picked, meal],
+        }),
+      }, meal)))));
+  };
 
   $('#restaurants').replaceChildren(...rows.map(r => el('li', { className: 'card' },
     el('div', {},
@@ -181,8 +199,10 @@ function renderVote() {
       el('small', {}, `${r.area} · ${r.meals.join(', ')}`),
       fans(r.id).length ? el('small', { className: 'fans' },
         ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => el('span', { className: v[r.id] === MUST ? 'tag must' : 'tag', title: v[r.id] === MUST ? 'Must' : 'Want' },
-          v[r.id] === MUST ? icon('heart') : null, names.get(id)))) : null),
-    el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')))));
+          v[r.id] === MUST ? icon('heart') : null, [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
+    el('div', {},
+      el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')),
+      mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null))));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
 }
 

@@ -27,14 +27,20 @@ export function formatRange(start, end) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function buildSchedule({ people, restaurants, votes, maxPerDay = 2 }) {
+// The meals someone would go to a restaurant for: their picks, or everything it serves.
+export function mealsFor(meals, personId, restaurant) {
+  const picked = restaurant.meals.filter(m => meals?.[personId]?.[restaurant.id]?.includes(m));
+  return picked.length ? picked : restaurant.meals;
+}
+
+export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDay = 2 }) {
   const byId = new Map(restaurants.map(r => [r.id, r]));
   const wanted = new Map(); // restaurant id -> [{ person, value }]
   for (const person of people) {
     for (const [rid, value] of Object.entries(votes[person.id] || {})) {
       if (!byId.has(rid) || !value) continue;
       if (!wanted.has(rid)) wanted.set(rid, []);
-      wanted.get(rid).push({ person, value });
+      wanted.get(rid).push({ person, value, meals: mealsFor(meals, person.id, byId.get(rid)) });
     }
   }
   const score = rid => wanted.get(rid).reduce((n, v) => n + v.value, 0);
@@ -63,6 +69,7 @@ function arrange(people, byId, wanted, order, maxPerDay) {
   const sittings = new Map();
   const plans = new Map(people.map(p => [p.id, { days: tripDays(p.start, p.end), slots: new Map() }]));
   const served = new Set(); // "person|restaurant"
+  const allowed = (pid, rid) => wanted.get(rid).find(v => v.person.id === pid).meals;
 
   const seat = (pid, slot, rid) => {
     plans.get(pid).slots.set(slot, rid);
@@ -94,7 +101,7 @@ function arrange(people, byId, wanted, order, maxPerDay) {
         for (const date of dates) {
           for (const meal of restaurant.meals) {
             const slot = `${date}|${meal}`;
-            const group = waiting.filter(v => plans.get(v.person.id).days.includes(date) && isFree(v.person.id, slot));
+            const group = waiting.filter(v => v.meals.includes(meal) && plans.get(v.person.id).days.includes(date) && isFree(v.person.id, slot));
             if (!group.length) continue;
             const ids = group.map(v => v.person.id);
             const already = sittings.get(`${slot}|${rid}`)?.people.size || 0;
@@ -103,7 +110,7 @@ function arrange(people, byId, wanted, order, maxPerDay) {
               return other && byId.get(other).area === restaurant.area;
             })).length;
             // People who could join later, so a must-do lands on a date friends can make.
-            const joiners = wanted.get(rid).filter(v => v.value < level && plans.get(v.person.id).days.includes(date) && isFree(v.person.id, slot)).length;
+            const joiners = wanted.get(rid).filter(v => v.value < level && v.meals.includes(meal) && plans.get(v.person.id).days.includes(date) && isFree(v.person.id, slot)).length;
             const key = [
               group.reduce((n, v) => n + v.value, 0) + already,
               joiners,
@@ -127,7 +134,7 @@ function arrange(people, byId, wanted, order, maxPerDay) {
 
   function makeRoom(pid, rid, visited) {
     const plan = plans.get(pid);
-    const slots = plan.days.flatMap(d => byId.get(rid).meals.map(m => `${d}|${m}`))
+    const slots = plan.days.flatMap(d => allowed(pid, rid).map(m => `${d}|${m}`))
       .sort((a, b) => (sittings.get(`${b}|${rid}`)?.people.size || 0) - (sittings.get(`${a}|${rid}`)?.people.size || 0));
     for (const slot of slots) {
       if (visited.has(slot)) continue;
@@ -173,8 +180,8 @@ function findAlerts(people, byId, wanted, ranked, sittings, maxPerDay) {
       const days = tripDays(person.start, person.end).length;
       const all = ranked.filter(rid => wanted.get(rid).some(v => v.person.id === person.id && v.value === MUST));
       const limits = MEALS.map(meal => {
-        const only = all.filter(rid => byId.get(rid).meals.join() === meal).length;
-        return only > days ? `${only} must-dos serve only ${meal}, but the trip has ${plural(days, meal)}.` : '';
+        const only = all.filter(rid => wanted.get(rid).find(v => v.person.id === person.id).meals.join() === meal).length;
+        return only > days ? `${only} must-dos are ${meal} only, but the trip has ${plural(days, meal)}.` : '';
       }).filter(Boolean);
       const room = days * Math.min(maxPerDay, MEALS.length);
       if (all.length > room) limits.unshift(`${plural(all.length, 'must-do')} picked, but there's room for ${plural(room, 'meal')} (${plural(days, 'day')}, ${maxPerDay} a day).`);

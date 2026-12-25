@@ -28,12 +28,14 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.equal((await call('POST', 'people', { ...trip, name: 'sam' }))[0], 409);
   assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', end: '2027-02-01' }))[0], 400);
   assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', end: '2027-02-30' }))[0], 400);
-  const vote = { personId: joined.added, restaurantId: 'space-220', value: 3 };
+  const vote = { personId: joined.added, restaurantId: 'space-220', value: 3, meals: ['dinner'] };
   assert.equal((await call('PUT', 'votes', vote))[0], 200);
   assert.equal((await call('PUT', 'votes', { ...vote, value: 9 }))[0], 400);
+  assert.equal((await call('PUT', 'votes', { ...vote, meals: ['breakfast'] }))[0], 400);
 
   app.close();
   ({ app, call } = await start());
   const [, state] = await call('GET', 'state');
   assert.equal(state.votes[joined.added]['space-220'], 3);
+  assert.deepEqual(state.meals[joined.added]['space-220'], ['dinner']);
 });
