@@ -100,7 +100,7 @@ function askPin(person, error = '') {
   $('#pin-hint').textContent = isNew ? "4 digits. You'll need it to pick this name again." : '4 digits.';
   $('#pin-error').textContent = error;
   const input = $('#pin input');
-  input.type = isNew ? 'text' : 'password';
+  input.classList.toggle('masked', !isNew); // not type=password: some phones then drop the number pad
   input.value = '';
   if (!$('#pin').open) $('#pin').showModal();
   input.focus();
@@ -323,7 +323,10 @@ $('#person-form').onsubmit = async event => {
   if (result.added) askPin(state.people.find(p => p.id === result.added));
 };
 
-$('#pin input').oninput = event => { event.target.value = event.target.value.replace(/\D/g, ''); };
+$('#pin input').oninput = event => {
+  // Rewriting the value turns off the browser's length check, so only do it when needed.
+  if (/\D/.test(event.target.value)) event.target.value = event.target.value.replace(/\D/g, '');
+};
 $('#pin-cancel').onclick = () => $('#pin').close();
 $('#pin form').onsubmit = async event => {
   event.preventDefault();

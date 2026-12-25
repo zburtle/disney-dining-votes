@@ -99,7 +99,7 @@
     <form method="dialog">
       <h2 id="pin-title"></h2>
       <p id="pin-hint"></p>
-      <input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" aria-labelledby="pin-title" aria-describedby="pin-hint pin-error">
+      <input name="pin" type="text" inputmode="numeric" pattern="[0-9]*" minlength="4" maxlength="4" required autocomplete="off" aria-labelledby="pin-title" aria-describedby="pin-hint pin-error">
       <p id="pin-error" role="alert"></p>
       <div class="votes">
         <button type="button" id="pin-cancel">Cancel</button>
