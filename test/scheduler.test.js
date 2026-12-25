@@ -41,7 +41,7 @@ test('too many dinner-only must-dos is reported as impossible', () => {
 test('a flexible meal moves aside for a restricted one', () => {
   const { sittings, alerts } = buildSchedule({
     people: [person('a', '2027-03-01'), person('b', '2027-03-01')],
-    restaurants: [place('flexible', 'lunch', 'dinner'), place('late', 'dinner')],
+    restaurants: [place('flexible', 'breakfast', 'dinner'), place('late', 'dinner')],
     votes: { a: { flexible: MUST, late: MUST }, b: { flexible: MUST } },
   });
   assert.equal(sittings.filter(s => s.people.includes('a')).length, 2);
@@ -73,7 +73,7 @@ test('matches brute force on random parties: nobody loses a meal they could have
     });
     const votes = Object.fromEntries(people.map(p =>
       [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, MUST][random(3)]]))]));
-    const maxPerDay = 1 + random(3);
+    const maxPerDay = 1 + random(2);
     const picks = Object.fromEntries(people.map(p =>
       [p.id, Object.fromEntries(restaurants.map(r => [r.id, r.meals.filter(() => random(2))]))]));
     const mealsOf = (p, r) => (picks[p.id][r.id].length ? picks[p.id][r.id] : r.meals);

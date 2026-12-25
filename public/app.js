@@ -1,4 +1,4 @@
-import { buildSchedule, formatDay, formatRange, WANT, MUST } from './scheduler.js';
+import { buildSchedule, formatDay, formatRange, MEALS, WANT, MUST } from './scheduler.js';
 
 const $ = selector => document.querySelector(selector);
 const store = {
@@ -293,7 +293,7 @@ $('#add-form').onsubmit = async event => {
   const added = await change('POST', 'restaurants', {
     name: form.elements.name.value,
     area: form.elements.area.value,
-    meals: ['breakfast', 'lunch', 'dinner'].filter(m => form.elements[m].checked),
+    meals: MEALS.filter(m => form.elements[m].checked),
   });
   if (added) form.reset();
 };

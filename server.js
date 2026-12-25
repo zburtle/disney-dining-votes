@@ -22,6 +22,13 @@ export async function createApp({ dataFile, partyCode = '' }) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error; // never overwrite a file we can't read
   }
+  // Drop anything saved for a meal the party no longer books.
+  const booked = list => list.filter(m => MEALS.includes(m));
+  data.custom = data.custom.map(r => ({ ...r, meals: booked(r.meals) })).filter(r => r.meals.length);
+  for (const mine of Object.values(data.meals)) {
+    for (const id of Object.keys(mine)) if (!(mine[id] = booked(mine[id])).length) delete mine[id];
+  }
+  data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });
 
   let saving = Promise.resolve();
@@ -94,7 +101,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
       if (state().restaurants.some(r => r.name.toLowerCase() === name.toLowerCase())) fail(409, 'Already listed.');
       data.custom.push({ id: `custom-${randomUUID()}`, name, area: text(body.area, 'Area', 30), meals });
     } else if (method === 'PUT' && kind === 'settings') {
-      if (![1, 2, 3].includes(body.maxPerDay)) fail(400, 'Choose 1, 2 or 3.');
+      if (![1, 2].includes(body.maxPerDay)) fail(400, 'Choose 1 or 2.');
       data.maxPerDay = body.maxPerDay;
     } else {
       fail(404, 'Not found.');

@@ -1,5 +1,7 @@
+import { MEALS } from './public/scheduler.js';
+
 // Starting list. Menus, meal periods and closures change often: check Disney's site before booking.
-// Meals: B = breakfast, L = lunch, D = dinner.
+// Meals served: B = breakfast, L = lunch, D = dinner. Only those in MEALS are offered.
 const list = `
 Magic Kingdom|Be Our Guest Restaurant|LD
 Magic Kingdom|Cinderella's Royal Table|BLD
@@ -75,5 +77,5 @@ const meals = { B: 'breakfast', L: 'lunch', D: 'dinner' };
 export default list.trim().split('\n').map(line => {
   const [area, name, codes] = line.split('|');
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return { id, name, area, meals: [...codes].map(c => meals[c]) };
+  return { id, name, area, meals: [...codes].map(c => meals[c]).filter(m => MEALS.includes(m)) };
 });

@@ -5,7 +5,8 @@
 // meal, with a daily limit), solved exactly with augmenting paths. Eating together is then
 // optimised on top, without ever costing anyone a meal they could otherwise have had.
 
-export const MEALS = ['breakfast', 'lunch', 'dinner'];
+// The party isn't booking lunches. To bring them back, add 'lunch' here and to the add form.
+export const MEALS = ['breakfast', 'dinner'];
 export const WANT = 1;
 export const MUST = 3;
 

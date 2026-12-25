@@ -31,6 +31,7 @@ with the address can edit).
   picks. A test checks this against every possible arrangement on random small parties.
 - Within that, people are seated together as much as the planner can manage. This part is a good
   guess, not a proven best.
+- Only breakfast and dinner are planned; the party isn't booking lunches.
 - One sit-down per meal per person, up to the daily limit, and no restaurant twice.
 - **Red** alerts: a must-do that cannot fit. **Yellow**: people who want the same place but can't
   all go together. **Blue**: wants that didn't fit.
