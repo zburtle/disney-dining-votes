@@ -37,6 +37,7 @@ test('join, vote, persist, and reject bad input', async t => {
   app.close();
   const saved = JSON.parse(await readFile(dataFile, 'utf8'));
   saved.meals[joined.added]['jaleo'] = ['lunch'];
+  saved.meals[joined.added]['the-plaza-restaurant'] = ['breakfast'];
   saved.custom.push({ id: 'c1', name: 'Lunch spot', area: 'x', meals: ['lunch'] }, { id: 'c2', name: 'Both', area: 'x', meals: ['lunch', 'dinner'] });
   saved.maxPerDay = 3;
   await writeFile(dataFile, JSON.stringify(saved));
@@ -45,6 +46,7 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.equal(state.votes[joined.added]['space-220'], 3);
   assert.deepEqual(state.meals[joined.added]['space-220'], ['dinner']);
   assert.equal(state.meals[joined.added].jaleo, undefined);
+  assert.equal(state.meals[joined.added]['the-plaza-restaurant'], undefined);
   assert.deepEqual(state.custom.map(r => [r.id, r.meals]), [['c2', ['dinner']]]);
   assert.equal(state.maxPerDay, 2);
   assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));

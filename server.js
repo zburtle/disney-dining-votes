@@ -22,11 +22,15 @@ export async function createApp({ dataFile, partyCode = '' }) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error; // never overwrite a file we can't read
   }
-  // Drop anything saved for a meal the party no longer books.
+  // Drop anything saved for a meal the party no longer books or the restaurant no longer serves.
   const booked = list => list.filter(m => MEALS.includes(m));
   data.custom = data.custom.map(r => ({ ...r, meals: booked(r.meals) })).filter(r => r.meals.length);
   for (const mine of Object.values(data.meals)) {
-    for (const id of Object.keys(mine)) if (!(mine[id] = booked(mine[id])).length) delete mine[id];
+    for (const id of Object.keys(mine)) {
+      const served = [...seed, ...data.custom].find(r => r.id === id)?.meals || [];
+      mine[id] = mine[id].filter(m => served.includes(m));
+      if (!mine[id].length) delete mine[id];
+    }
   }
   data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });

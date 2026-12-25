@@ -1,6 +1,6 @@
 import { MEALS } from './public/scheduler.js';
 
-// Starting list. Menus, meal periods and closures change often: check Disney's site before booking.
+// Starting list. Breakfasts were checked in December 2026. Menus, meal periods and closures change often: check Disney's site before booking.
 // Meals served: B = breakfast, L = lunch, D = dinner. Only those in MEALS are offered.
 // A resort's name goes in parentheses, or last on the line. Votes are saved under an id made from
 // the second column, so renaming a place there loses its votes.
@@ -10,7 +10,7 @@ Magic Kingdom|Cinderella's Royal Table|BLD
 Magic Kingdom|The Crystal Palace|BLD
 Magic Kingdom|Jungle Navigation Co. Skipper Canteen|LD
 Magic Kingdom|Liberty Tree Tavern|LD
-Magic Kingdom|The Plaza Restaurant|BLD
+Magic Kingdom|The Plaza Restaurant|LD
 Magic Kingdom|Tony's Town Square Restaurant|LD
 EPCOT|Akershus Royal Banquet Hall|BLD
 EPCOT|Biergarten Restaurant|LD
@@ -54,7 +54,7 @@ Resorts|Boma (Animal Kingdom Lodge)|BD
 Resorts|Sanaa (Animal Kingdom Lodge)|LD
 Resorts|Jiko (Animal Kingdom Lodge)|D
 Resorts|Whispering Canyon Cafe (Wilderness Lodge)|BLD
-Resorts|Geyser Point (Wilderness Lodge)|BLD
+Resorts|Geyser Point (Wilderness Lodge)|LD
 Resorts|Ale & Compass (Yacht Club)|BLD
 Resorts|Yachtsman Steakhouse (Yacht Club)|D
 Resorts|Cape May Cafe (Beach Club)|BD
