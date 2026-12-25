@@ -100,6 +100,7 @@ function apply(result) {
   render();
 }
 
+const placeOf = r => r.resort || r.area;
 const current = () => state?.people.find(p => p.id === me);
 
 function render() {
@@ -164,7 +165,7 @@ function renderVote() {
     order = [...state.restaurants].sort((a, b) => total(b.id) - total(a.id) || a.name.localeCompare(b.name)).map(r => r.id);
   }
   const rows = state.restaurants
-    .filter(r => r.name.toLowerCase().includes(search))
+    .filter(r => `${r.name} ${placeOf(r)}`.toLowerCase().includes(search))
     .filter(r => area === 'All' || (area === 'My picks' ? mine[r.id] : r.area === area))
     .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 
@@ -196,7 +197,7 @@ function renderVote() {
   $('#restaurants').replaceChildren(...rows.map(r => el('li', { className: 'card' },
     el('div', {},
       el('strong', {}, r.name),
-      el('small', {}, `${r.area} · ${r.meals.join(', ')}`),
+      el('small', {}, `${placeOf(r)} · ${r.meals.join(', ')}`),
       fans(r.id).length ? el('small', { className: 'fans' },
         ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => el('span', { className: v[r.id] === MUST ? 'tag must' : 'tag', title: v[r.id] === MUST ? 'Must' : 'Want' },
           v[r.id] === MUST ? icon('heart') : null, [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
@@ -228,7 +229,7 @@ function renderPlan() {
       el('span', { className: 'meal' }, s.meal),
       el('div', {},
         el('strong', {}, places.get(s.restaurantId).name),
-        el('small', {}, `${places.get(s.restaurantId).area} · ${s.people.length === 1 ? '1 person' : `${s.people.length} people`}`),
+        el('small', {}, `${placeOf(places.get(s.restaurantId))} · ${s.people.length === 1 ? '1 person' : `${s.people.length} people`}`),
         el('small', { className: 'fans' }, ...s.people.map(id => el('span', { className: 'tag' }, names.get(id))))))))));
   if (!sittings.length) $('#days').append(el('p', { className: 'card' }, 'Vote for some restaurants and the plan appears here.'));
 }

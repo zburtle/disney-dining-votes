@@ -2,6 +2,8 @@ import { MEALS } from './public/scheduler.js';
 
 // Starting list. Menus, meal periods and closures change often: check Disney's site before booking.
 // Meals served: B = breakfast, L = lunch, D = dinner. Only those in MEALS are offered.
+// A resort's name goes in parentheses, or last on the line. Votes are saved under an id made from
+// the second column, so renaming a place there loses its votes.
 const list = `
 Magic Kingdom|Be Our Guest Restaurant|LD
 Magic Kingdom|Cinderella's Royal Table|BLD
@@ -45,7 +47,7 @@ Resorts|California Grill (Contemporary)|D
 Resorts|Steakhouse 71 (Contemporary)|BLD
 Resorts|Narcoossee's (Grand Floridian)|D
 Resorts|1900 Park Fare (Grand Floridian)|BD
-Resorts|Grand Floridian Cafe|BLD
+Resorts|Grand Floridian Cafe|BLD|Grand Floridian
 Resorts|Topolino's Terrace (Riviera)|BD
 Resorts|Boma (Animal Kingdom Lodge)|BD
 Resorts|Sanaa (Animal Kingdom Lodge)|LD
@@ -56,7 +58,7 @@ Resorts|Ale & Compass (Yacht Club)|BLD
 Resorts|Yachtsman Steakhouse (Yacht Club)|D
 Resorts|Cape May Cafe (Beach Club)|BD
 Resorts|Trail's End (Fort Wilderness)|BLD
-Resorts|Hoop-Dee-Doo Musical Revue|D
+Resorts|Hoop-Dee-Doo Musical Revue|D|Fort Wilderness
 Disney Springs|The BOATHOUSE|LD
 Disney Springs|Chef Art Smith's Homecomin'|LD
 Disney Springs|The Edison|LD
@@ -75,7 +77,8 @@ BoardWalk|Trattoria al Forno|BD
 const meals = { B: 'breakfast', L: 'lunch', D: 'dinner' };
 
 export default list.trim().split('\n').map(line => {
-  const [area, name, codes] = line.split('|');
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return { id, name, area, meals: [...codes].map(c => meals[c]).filter(m => MEALS.includes(m)) };
+  const [area, fullName, codes, listedResort] = line.split('|');
+  const [, name, resort = listedResort] = fullName.match(/^(.*?)(?: \((.*)\))?$/);
+  const id = fullName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return { id, name, area, resort, meals: [...codes].map(c => meals[c]).filter(m => MEALS.includes(m)) };
 });
