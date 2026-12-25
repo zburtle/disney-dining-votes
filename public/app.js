@@ -219,7 +219,7 @@ function renderTop() {
     const missing = fans.length - tables.reduce((n, s) => n + s.people.length, 0);
     const rank = 1 + ranked.filter(other => score(other) > score(rid)).length; // ties share a place
     return el('li', { className: 'card ranked' },
-      el('span', { className: rank <= 3 ? 'rank high' : 'rank' }, String(rank)),
+      el('span', { className: 'rank' }, String(rank)),
       el('div', {},
         el('strong', {}, places.get(rid).name),
         el('small', {}, [placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`].filter(Boolean).join(' · ')),

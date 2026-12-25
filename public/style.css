@@ -92,8 +92,7 @@ fieldset label > input { margin: 0; }
 
 /* Top */
 .ranked { grid-template-columns: 2rem minmax(0, 1fr); }
-.rank { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--tint); font-weight: 700; font-size: 0.9rem; }
-.rank.high { background: var(--accent); color: var(--on-accent); }
+.rank { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 0.9rem; }
 .planned { margin-top: 0.5rem; }
 
 /* Plan */
