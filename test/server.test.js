@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server.js';
@@ -11,9 +13,9 @@ test('join, vote, persist, and reject bad input', async t => {
   const start = async () => {
     const app = await createApp({ dataFile, partyCode: 'mouse' });
     await new Promise(done => app.listen(0, done));
-    const call = async (method, path, body, code = 'mouse') => {
+    const call = async (method, path, body, code = 'mouse', token = '') => {
       const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
-        method, headers: { 'content-type': 'application/json', 'x-party-code': code }, body: body && JSON.stringify(body),
+        method, headers: { 'content-type': 'application/json', 'x-party-code': code, 'x-person-token': token }, body: body && JSON.stringify(body),
       });
       return [res.status, await res.json()];
     };
@@ -28,10 +30,33 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.equal((await call('POST', 'people', { ...trip, name: 'sam' }))[0], 409);
   assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', end: '2027-02-01' }))[0], 400);
   assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', end: '2027-02-30' }))[0], 400);
+  const pin = (value, create) => call('POST', 'pin', { personId: joined.added, pin: value, create });
+  assert.equal((await pin('1234', false))[0], 409);
+  assert.equal((await pin('12345', true))[0], 400);
+  const [, { token }] = await pin('1234', true);
+  const mine = (method, path, body) => call(method, path, body, 'mouse', token);
+  assert.equal((await pin('9999', true))[0], 409, 'a set PIN cannot be replaced');
+
+  // Someone else's token, or none, changes nothing.
+  const [, bo] = await call('POST', 'people', { ...trip, name: 'Bo' });
+  const [, { token: boToken }] = await call('POST', 'pin', { personId: bo.added, pin: '5678', create: true });
+  for (const other of ['', 'nonsense', boToken]) {
+    assert.equal((await call('PUT', 'votes', { personId: joined.added, restaurantId: 'space-220', value: 1 }, 'mouse', other))[0], 403);
+    assert.equal((await call('PUT', `people/${joined.added}`, { ...trip, name: 'X' }, 'mouse', other))[0], 403);
+    assert.equal((await call('DELETE', `people/${joined.added}`, undefined, 'mouse', other))[0], 403);
+  }
+  assert.equal((await call('DELETE', `people/${bo.added}`, undefined, 'mouse', boToken))[0], 200);
+
+  // Nothing secret reaches the page.
+  const [, visible] = await call('GET', 'state');
+  assert.deepEqual(visible.hasPin, [joined.added]);
+  assert.equal(visible.pins, undefined);
+  assert.equal(visible.sessions, undefined);
+
   const vote = { personId: joined.added, restaurantId: 'space-220', value: 3, meals: ['dinner'] };
-  assert.equal((await call('PUT', 'votes', vote))[0], 200);
-  assert.equal((await call('PUT', 'votes', { ...vote, value: 9 }))[0], 400);
-  assert.equal((await call('PUT', 'votes', { ...vote, meals: ['breakfast'] }))[0], 400);
+  assert.equal((await mine('PUT', 'votes', vote))[0], 200);
+  assert.equal((await mine('PUT', 'votes', { ...vote, value: 9 }))[0], 400);
+  assert.equal((await mine('PUT', 'votes', { ...vote, meals: ['breakfast'] }))[0], 400);
 
   // Lunch picks saved before lunch was dropped are cleaned up on start.
   app.close();
@@ -50,4 +75,19 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.deepEqual(state.custom.map(r => [r.id, r.meals]), [['c2', ['dinner']]]);
   assert.equal(state.maxPerDay, 2);
   assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));
+
+  // Signed-in phones survive a restart, the PIN still works, and guessing is cut off.
+  assert.equal((await call('PUT', 'votes', vote, 'mouse', token))[0], 200);
+  assert.equal((await pin('1234', false))[0], 200);
+  for (let i = 0; i < 5; i++) assert.equal((await pin('0000', false))[0], 403);
+  assert.equal((await pin('1234', false))[0], 429);
+
+  // The host can clear a forgotten PIN without losing votes.
+  app.close();
+  await promisify(execFile)(process.execPath, [new URL('../reset-pin.js', import.meta.url).pathname, 'sam'], { env: { ...process.env, DATA_FILE: dataFile } });
+  ({ app, call } = await start());
+  assert.equal((await call('PUT', 'votes', vote, 'mouse', token))[0], 403);
+  const [status, again] = await pin('4321', true);
+  assert.equal(status, 200);
+  assert.equal(again.votes[joined.added]['space-220'], 3);
 });

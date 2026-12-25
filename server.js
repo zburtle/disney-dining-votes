@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import { randomUUID, timingSafeEqual, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import seed from './restaurants.js';
@@ -16,7 +16,7 @@ const files = {
 };
 
 export async function createApp({ dataFile, partyCode = '' }) {
-  let data = { people: [], votes: {}, meals: {}, custom: [], maxPerDay: 2 };
+  let data = { people: [], votes: {}, meals: {}, pins: {}, sessions: {}, custom: [], maxPerDay: 2 };
   try {
     data = { ...data, ...JSON.parse(await readFile(dataFile, 'utf8')) };
   } catch (error) {
@@ -44,7 +44,11 @@ export async function createApp({ dataFile, partyCode = '' }) {
     return saving;
   };
 
-  const state = () => ({ ...data, restaurants: [...seed, ...data.custom] });
+  // Everything the page sees. PINs and sessions stay here; only who has a PIN is shared.
+  const state = () => {
+    const { pins, sessions, ...shared } = data;
+    return { ...shared, hasPin: Object.keys(pins), restaurants: [...seed, ...data.custom] };
+  };
   const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
   const text = (value, label, max) => {
     const s = typeof value === 'string' ? value.trim() : '';
@@ -66,7 +70,44 @@ export async function createApp({ dataFile, partyCode = '' }) {
   };
   const findPerson = id => data.people.find(p => p.id === id) || fail(404, 'That person was removed.');
 
-  async function api(method, path, body) {
+  const digest = s => createHash('sha256').update(s).digest();
+  const hashPin = (pin, salt) => scryptSync(pin, salt, 32).toString('hex');
+  const misses = new Map(); // person id -> { count, until }
+
+  // Sets a person's PIN the first time, checks it after that. Returns a token for their changes.
+  function signIn({ personId, pin, create }) {
+    findPerson(personId);
+    if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) fail(400, 'A PIN is 4 digits.');
+    const saved = data.pins[personId];
+    if (!saved && !create) fail(409, 'No PIN is set yet. Choose one.');
+    if (saved && create) fail(409, 'A PIN was already set. Enter it.');
+    if (saved) {
+      const miss = misses.get(personId) || { count: 0, until: 0 };
+      if (miss.until > Date.now()) fail(429, `Too many wrong PINs. Try again in ${Math.ceil((miss.until - Date.now()) / 60000)} min.`);
+      if (!timingSafeEqual(Buffer.from(hashPin(pin, saved.salt), 'hex'), Buffer.from(saved.hash, 'hex'))) {
+        miss.count++;
+        if (miss.count >= 5) { miss.count = 0; miss.until = Date.now() + 15 * 60000; }
+        misses.set(personId, miss);
+        fail(403, 'That PIN is not right.');
+      }
+      misses.delete(personId);
+    } else {
+      const salt = randomBytes(16).toString('hex');
+      data.pins[personId] = { salt, hash: hashPin(pin, salt) };
+    }
+    const token = randomBytes(32).toString('hex');
+    data.sessions[personId] = [...(data.sessions[personId] || []), digest(token).toString('hex')].slice(-10);
+    return token;
+  }
+
+  function authorize(personId, token) {
+    findPerson(personId);
+    if (!token || !data.sessions[personId]?.includes(digest(token).toString('hex'))) {
+      fail(403, 'Pick your name and enter your PIN first.');
+    }
+  }
+
+  async function api(method, path, body, token) {
     const [, , kind, id] = path.split('/');
     if (method === 'GET' && kind === 'state') return state();
     if (method === 'POST' && kind === 'people') {
@@ -76,15 +117,23 @@ export async function createApp({ dataFile, partyCode = '' }) {
       await save();
       return { ...state(), added: added.id };
     }
+    if (method === 'POST' && kind === 'pin') {
+      const signedIn = signIn(body);
+      await save();
+      return { ...state(), token: signedIn };
+    }
     if (method === 'PUT' && kind === 'people') {
+      authorize(id, token);
       Object.assign(findPerson(id), person(body, id));
     } else if (method === 'DELETE' && kind === 'people') {
-      findPerson(id);
+      authorize(id, token);
       data.people = data.people.filter(p => p.id !== id);
       delete data.votes[id];
       delete data.meals[id];
+      delete data.pins[id];
+      delete data.sessions[id];
     } else if (method === 'PUT' && kind === 'votes') {
-      findPerson(body.personId);
+      authorize(body.personId, token);
       const restaurant = state().restaurants.find(r => r.id === body.restaurantId) || fail(404, 'No such restaurant.');
       if (![0, WANT, MUST].includes(body.value)) fail(400, 'Bad vote.');
       // Which meals they'd go for; none picked means any.
@@ -113,8 +162,6 @@ export async function createApp({ dataFile, partyCode = '' }) {
     await save();
     return state();
   }
-
-  const digest = s => createHash('sha256').update(s).digest();
 
   return createServer(async (req, res) => {
     const send = (status, type, content) => {
@@ -148,7 +195,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
         }
         try { body = JSON.parse(Buffer.concat(chunks)) || {}; } catch { fail(400, 'Bad JSON.'); }
       }
-      send(200, 'application/json', JSON.stringify(await api(req.method, path, body)));
+      send(200, 'application/json', JSON.stringify(await api(req.method, path, body, req.headers['x-person-token'])));
     } catch (error) {
       if (!error.status) console.error(error);
       send(error.status || 500, 'application/json', JSON.stringify({ error: error.status ? error.message : 'Something went wrong.' }));

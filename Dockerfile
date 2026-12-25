@@ -1,6 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json server.js restaurants.js ./
+COPY package.json server.js restaurants.js reset-pin.js ./
 COPY public ./public
 ENV DATA_FILE=/data/party.json
 RUN mkdir /data && chown node /data

@@ -7,7 +7,7 @@ const store = {
 };
 
 let state = null;
-let me = store.get('me');
+let me = store.get('token') ? store.get('me') : '';
 let view = 'join';
 let area = 'All';
 let editing = false;
@@ -36,7 +36,7 @@ function icon(name) {
 async function api(method, path, body) {
   const response = await fetch(`/api/${path}`, {
     method,
-    headers: { 'content-type': 'application/json', 'x-party-code': encodeURIComponent(store.get('code')) },
+    headers: { 'content-type': 'application/json', 'x-party-code': encodeURIComponent(store.get('code')), 'x-person-token': store.get('token') },
     body: body && JSON.stringify(body),
   });
   const result = await response.json();
@@ -55,6 +55,7 @@ async function change(method, path, body) {
     show('');
     return result;
   } catch (error) {
+    if (error.status === 403) { signOut(); view = 'join'; render(); }
     show(error.message);
     return null;
   }
@@ -81,21 +82,44 @@ async function refresh() {
   }
 }
 
+function signOut() {
+  me = '';
+  editing = false;
+  store.set('me', '');
+  store.set('token', '');
+  $('#person-form').reset();
+}
+
+// The first pick of a name chooses its PIN; every later pick asks for it.
+let pinFor = null;
+
+function askPin(person, error = '') {
+  const isNew = !state.hasPin.includes(person.id);
+  pinFor = { id: person.id, isNew };
+  $('#pin-title').textContent = isNew ? `Choose a PIN for ${person.name}` : `Enter ${person.name}'s PIN`;
+  $('#pin-hint').textContent = isNew ? "4 digits. You'll need it to pick this name again." : '4 digits.';
+  $('#pin-error').textContent = error;
+  const input = $('#pin input');
+  input.type = isNew ? 'text' : 'password';
+  input.value = '';
+  if (!$('#pin').open) $('#pin').showModal();
+  input.focus();
+}
+
 function show(message) {
   $('#message').textContent = message;
   $('#message').hidden = !message;
 }
 
 function apply(result) {
-  const { added, ...next } = result;
-  if (added) { me = added; store.set('me', me); }
+  const { added, token, ...next } = result;
   const snapshot = JSON.stringify(next) + me;
   if (snapshot === seen) return;
   const first = !state;
   seen = snapshot;
   state = next;
   schedule = null;
-  if (!state.people.some(p => p.id === me)) { me = ''; editing = false; }
+  if (!state.people.some(p => p.id === me)) { me = ''; editing = false; store.set('token', ''); }
   if (first && me) view = 'vote';
   render();
 }
@@ -125,7 +149,7 @@ function renderJoin() {
   $('#existing').hidden = !state.people.length;
   $('#people').replaceChildren(...state.people.map(p => el('button', {
     className: p.id === me ? 'person on' : 'person',
-    onclick: () => { me = p.id; store.set('me', me); editing = false; seen = ''; view = 'vote'; render(); },
+    onclick: () => { if (p.id === me) { view = 'vote'; render(); } else askPin(p); },
   }, el('span', {}, p.name), el('small', {}, formatRange(p.start, p.end)))));
   $('#people-title').textContent = current() ? 'Switch person' : 'Who are you?';
   $('#join').classList.toggle('editing', editing);
@@ -295,16 +319,44 @@ $('#person-form').onsubmit = async event => {
   event.target.reset();
   event.target.elements.end.min = '';
   document.activeElement.blur();
-  view = wasEditing ? view : 'vote';
   render();
+  if (result.added) askPin(state.people.find(p => p.id === result.added));
+};
+
+$('#pin input').oninput = event => { event.target.value = event.target.value.replace(/\D/g, ''); };
+$('#pin-cancel').onclick = () => $('#pin').close();
+$('#pin form').onsubmit = async event => {
+  event.preventDefault();
+  const { id, isNew } = pinFor;
+  $('#pin-submit').disabled = true;
+  try {
+    version++;
+    const result = await api('POST', 'pin', { personId: id, pin: $('#pin input').value, create: isNew });
+    version++;
+    me = id;
+    store.set('me', me);
+    store.set('token', result.token);
+    editing = false;
+    $('#person-form').reset();
+    view = 'vote';
+    show('');
+    $('#pin').close();
+    apply(result);
+    render();
+  } catch (error) {
+    // Someone else may have set or cleared this PIN since the page last updated.
+    if (error.status === 409) await refresh();
+    const person = state?.people.find(p => p.id === id);
+    if (person) askPin(person, error.message);
+    else { $('#pin').close(); show(error.message); }
+  } finally {
+    $('#pin-submit').disabled = false;
+  }
 };
 
 $('#cancel-edit').onclick = () => {
-  editing = false;
-  me = '';
-  store.set('me', '');
+  signOut();
   seen = '';
-  $('#person-form').reset();
   render();
 };
 

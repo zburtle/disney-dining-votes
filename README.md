@@ -20,12 +20,26 @@ docker run -d -p 3000:3000 -e PARTY_CODE=pick-something -v dining:/data --restar
 
 Phones on the same Wi-Fi can use `http://<computer's address>:3000`. For family elsewhere, host it
 somewhere with a persistent disk, or put it behind a tunnel, and use HTTPS: over plain HTTP the
-party code travels unprotected.
+party code and PINs travel unprotected.
 
 Settings: `PORT` (3000), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (none: anyone
 with the address can edit).
 
 The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want as 1.
+
+## PINs
+
+The first time someone picks their name they choose a 4-digit PIN. Picking that name again, on any
+phone, asks for it, and only then can its votes and dates be changed. A phone stays signed in until
+someone switches person. Five wrong tries lock that name's sign-in for 15 minutes.
+
+If someone forgets theirs, stop the app, clear the PIN (votes are kept) and start it again:
+
+```sh
+node reset-pin.js "Sam"
+# Docker, using your container's name:
+docker stop NAME && docker run --rm -v dining:/data disney-dining-votes node reset-pin.js "Sam" && docker start NAME
+```
 
 ## How the plan works
 
@@ -43,5 +57,6 @@ The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and
 - It doesn't check real reservation availability, table sizes or which park you're in that day.
   It favours meals in the same area on the same day, but may still suggest two parks.
 - The plan is recalculated after every vote, so vote first and book afterwards.
-- No logins: anyone in the party can edit anyone's votes.
+- PINs stop mix-ups and casual meddling, not a determined attacker. Whoever picks a name first
+  chooses its PIN, and anyone in the party can add restaurants or change meals per day.
 - The restaurant list is in `restaurants.js`. Check Disney's site for meal times and closures.

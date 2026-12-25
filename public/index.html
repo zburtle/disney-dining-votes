@@ -95,6 +95,19 @@
     </section>
   </main>
 
+  <dialog id="pin">
+    <form method="dialog">
+      <h2 id="pin-title"></h2>
+      <p id="pin-hint"></p>
+      <input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" aria-labelledby="pin-title" aria-describedby="pin-hint pin-error">
+      <p id="pin-error" role="alert"></p>
+      <div class="votes">
+        <button type="button" id="pin-cancel">Cancel</button>
+        <button class="primary" id="pin-submit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
   <nav aria-label="Main"><div>
     <button data-view="join"><span class="icon"><svg><use href="#i-user"/></svg></span>Me</button>
     <button data-view="vote"><span class="icon"><svg><use href="#i-vote"/></svg></span>Vote</button>
