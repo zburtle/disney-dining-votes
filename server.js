@@ -12,6 +12,7 @@ const files = {
   '/app.js': ['app.js', 'text/javascript'],
   '/scheduler.js': ['scheduler.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
+  '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
 
 export async function createApp({ dataFile, partyCode = '' }) {

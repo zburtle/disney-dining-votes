@@ -17,6 +17,16 @@ export function tripDays(start, end) {
   return days;
 }
 
+export function formatDay(date, weekday = true) {
+  return new Date(`${date}T12:00`).toLocaleDateString(undefined, { weekday: weekday ? 'short' : undefined, month: 'short', day: 'numeric' });
+}
+
+export function formatRange(start, end) {
+  return start === end ? formatDay(start, false) : `${formatDay(start, false)} – ${formatDay(end, false)}`;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 export function buildSchedule({ people, restaurants, votes, maxPerDay = 2 }) {
   const byId = new Map(restaurants.map(r => [r.id, r]));
   const wanted = new Map(); // restaurant id -> [{ person, value }]
@@ -164,21 +174,21 @@ function findAlerts(people, byId, wanted, ranked, sittings, maxPerDay) {
       const all = ranked.filter(rid => wanted.get(rid).some(v => v.person.id === person.id && v.value === MUST));
       const limits = MEALS.map(meal => {
         const only = all.filter(rid => byId.get(rid).meals.join() === meal).length;
-        return only > days ? `${only} must-dos serve only ${meal}, but the trip has ${days}.` : '';
+        return only > days ? `${only} must-dos serve only ${meal}, but the trip has ${plural(days, meal)}.` : '';
       }).filter(Boolean);
       const room = days * Math.min(maxPerDay, MEALS.length);
-      if (all.length > room) limits.unshift(`${all.length} must-dos, but only ${room} meals (${days} days × ${maxPerDay}).`);
+      if (all.length > room) limits.unshift(`${plural(all.length, 'must-do')} picked, but there's room for ${plural(room, 'meal')} (${plural(days, 'day')}, ${maxPerDay} a day).`);
       alerts.push({
         level: 'error', personId: person.id,
-        title: `Impossible: ${person.name} can't fit ${musts.length} must-do${musts.length > 1 ? 's' : ''}`,
-        detail: `Left out: ${musts.map(r => byId.get(r).name).join(', ')}. ${limits.join(' ') || 'Their meal times clash.'}`,
+        title: `${person.name} can't fit ${plural(musts.length, 'must-do')}`,
+        detail: [`Left out: ${musts.map(r => byId.get(r).name).join(', ')}`, ...(limits.length ? limits : ['Their meal times clash.'])].join('\n'),
       });
     }
     const wants = missed(WANT);
     if (wants.length) {
       alerts.push({
         level: 'info', personId: person.id,
-        title: `${person.name}: ${wants.length} "want" pick${wants.length > 1 ? 's' : ''} didn't fit`,
+        title: `${person.name}: ${plural(wants.length, '"want" pick')} didn't fit`,
         detail: wants.map(r => byId.get(r).name).join(', '),
       });
     }
@@ -192,21 +202,21 @@ function findAlerts(people, byId, wanted, ranked, sittings, maxPerDay) {
     for (const p of [...fans].sort((a, b) => a.start.localeCompare(b.start))) {
       const last = waves.at(-1);
       if (last && p.start <= last.end) { last.people.push(p); if (p.end > last.end) last.end = p.end; }
-      else waves.push({ end: p.end, people: [p] });
+      else waves.push({ start: p.start, end: p.end, people: [p] });
     }
     const tables = sittings.filter(s => s.restaurantId === rid);
     const list = ids => ids.map(id => name.get(id)).join(', ');
     if (waves.length > 1) {
       alerts.push({
         level: 'warning',
-        title: `${byId.get(rid).name}: not everyone can go together`,
-        detail: `Trips don't overlap: ${waves.map(w => list(w.people.map(p => p.id))).join(' / ')}.`,
+        title: `${byId.get(rid).name}: trips don't overlap`,
+        detail: waves.map(w => `${formatRange(w.start, w.end)}: ${list(w.people.map(p => p.id))}`).join('\n'),
       });
     } else if (tables.length > 1) {
       alerts.push({
         level: 'warning',
         title: `${byId.get(rid).name}: split into ${tables.length} sittings`,
-        detail: tables.map(t => `${t.date} ${t.meal}: ${list(t.people)}`).join(' · '),
+        detail: tables.map(t => `${formatDay(t.date)}, ${t.meal}: ${list(t.people)}`).join('\n'),
       });
     }
   }

@@ -1,4 +1,4 @@
-import { buildSchedule, WANT, MUST } from './scheduler.js';
+import { buildSchedule, formatDay, formatRange, WANT, MUST } from './scheduler.js';
 
 const $ = selector => document.querySelector(selector);
 const store = {
@@ -13,6 +13,7 @@ let area = 'All';
 let editing = false;
 let seen = '';
 let schedule = null;
+let order = null; // restaurant order, kept still while someone is voting
 
 // Everything typed by people goes in as text nodes, never as HTML.
 function el(tag, attrs = {}, ...children) {
@@ -20,6 +21,15 @@ function el(tag, attrs = {}, ...children) {
   Object.assign(node, attrs);
   node.append(...children.filter(c => c !== null && c !== false));
   return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
 }
 
 async function api(method, path, body) {
@@ -90,14 +100,17 @@ function apply(result) {
 }
 
 const current = () => state?.people.find(p => p.id === me);
-const day = date => new Date(`${date}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 function render() {
   const person = current();
   $('#who').hidden = !person;
   $('#who').textContent = person ? person.name : '';
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `view-${view}`;
-  for (const button of document.querySelectorAll('nav button')) button.classList.toggle('on', button.dataset.view === view);
+  for (const button of document.querySelectorAll('nav button')) {
+    button.classList.toggle('on', button.dataset.view === view);
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+  }
+  if (view !== 'vote') order = null;
   if (!state) return;
   schedule ||= buildSchedule(state);
   const errors = schedule.alerts.filter(a => a.level === 'error').length;
@@ -109,9 +122,11 @@ function render() {
 function renderJoin() {
   $('#existing').hidden = !state.people.length;
   $('#people').replaceChildren(...state.people.map(p => el('button', {
-    className: p.id === me ? 'chip on' : 'chip',
+    className: p.id === me ? 'person on' : 'person',
     onclick: () => { me = p.id; store.set('me', me); editing = false; seen = ''; view = 'vote'; render(); },
-  }, p.name, el('small', {}, `${day(p.start)} – ${day(p.end)}`))));
+  }, el('span', {}, p.name), el('small', {}, formatRange(p.start, p.end)))));
+  $('#people-title').textContent = current() ? 'Switch person' : 'Who are you?';
+  $('#join').classList.toggle('editing', editing);
   const person = current();
   $('#form-title').textContent = editing ? 'Your name and dates' : 'Add a person';
   $('#form-submit').textContent = editing ? 'Save' : 'Join';
@@ -134,7 +149,7 @@ function renderVote() {
   const areas = ['All', 'My picks', ...new Set(state.restaurants.map(r => r.area))];
   $('#areas').replaceChildren(...areas.map(a => el('button', {
     className: a === area ? 'chip on' : 'chip',
-    onclick: () => { area = a; renderVote(); },
+    onclick: () => { area = a; order = null; renderVote(); },
   }, a)));
   $('#area-list').replaceChildren(...areas.slice(2).map(a => el('option', { value: a })));
 
@@ -143,27 +158,31 @@ function renderVote() {
   const names = new Map(state.people.map(p => [p.id, p.name]));
   const fans = rid => Object.entries(state.votes).filter(([, v]) => v[rid]);
   const total = rid => fans(rid).reduce((n, [, v]) => n + v[rid], 0);
+  if (order?.length !== state.restaurants.length) {
+    order = [...state.restaurants].sort((a, b) => total(b.id) - total(a.id) || a.name.localeCompare(b.name)).map(r => r.id);
+  }
   const rows = state.restaurants
     .filter(r => r.name.toLowerCase().includes(search))
     .filter(r => area === 'All' || (area === 'My picks' ? mine[r.id] : r.area === area))
-    .sort((a, b) => total(b.id) - total(a.id) || a.name.localeCompare(b.name));
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 
-  const voteButton = (r, value, label) => el('button', {
+  const voteButton = (r, value, name, label) => el('button', {
     className: mine[r.id] === value ? 'vote on' : 'vote',
     ariaPressed: String(mine[r.id] === value),
     onclick: () => {
       if (!me) { view = 'join'; render(); show('Join or pick your name first.'); return; }
       change('PUT', 'votes', { personId: me, restaurantId: r.id, value: mine[r.id] === value ? 0 : value });
     },
-  }, label);
+  }, icon(name), label);
 
   $('#restaurants').replaceChildren(...rows.map(r => el('li', { className: 'card' },
     el('div', {},
       el('strong', {}, r.name),
       el('small', {}, `${r.area} · ${r.meals.join(', ')}`),
       fans(r.id).length ? el('small', { className: 'fans' },
-        fans(r.id).map(([id, v]) => (v[r.id] === MUST ? '❤️ ' : '') + names.get(id)).join(', ')) : null),
-    el('div', { className: 'votes' }, voteButton(r, WANT, '👍 Want'), voteButton(r, MUST, '❤️ Must')))));
+        ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => el('span', { className: v[r.id] === MUST ? 'tag must' : 'tag', title: v[r.id] === MUST ? 'Must' : 'Want' },
+          v[r.id] === MUST ? icon('heart') : null, names.get(id)))) : null),
+    el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')))));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
 }
 
@@ -174,19 +193,23 @@ function renderPlan() {
   const places = new Map(state.restaurants.map(r => [r.id, r]));
 
   const alerts = schedule.alerts.filter(a => !onlyMine || !a.personId || a.personId === me);
-  $('#alerts').replaceChildren(...alerts.map(a =>
-    el('div', { className: `alert ${a.level}` }, el('strong', {}, a.title), el('p', {}, a.detail))));
+  const card = a => el('div', { className: `alert ${a.level}` }, el('strong', {}, a.title), el('p', {}, a.detail));
+  const notes = alerts.filter(a => a.level !== 'error');
+  $('#alerts').replaceChildren(...alerts.filter(a => a.level === 'error').map(card));
+  $('#notes').hidden = !notes.length;
+  $('#notes summary').textContent = `Split groups and missed picks (${notes.length})`;
+  $('#notes-list').replaceChildren(...notes.map(card));
 
   const sittings = schedule.sittings.filter(s => !onlyMine || s.people.includes(me));
   const days = Map.groupBy ? Map.groupBy(sittings, s => s.date) : group(sittings);
   $('#days').replaceChildren(...[...days].map(([date, list]) => el('div', { className: 'card' },
-    el('h2', {}, day(date)),
+    el('h2', {}, formatDay(date)),
     ...list.map(s => el('div', { className: 'sitting' },
       el('span', { className: 'meal' }, s.meal),
       el('div', {},
         el('strong', {}, places.get(s.restaurantId).name),
-        el('small', {}, `${places.get(s.restaurantId).area} · party of ${s.people.length}`),
-        el('small', { className: 'fans' }, s.people.map(id => names.get(id)).join(', '))))))));
+        el('small', {}, `${places.get(s.restaurantId).area} · ${s.people.length === 1 ? '1 person' : `${s.people.length} people`}`),
+        el('small', { className: 'fans' }, ...s.people.map(id => el('span', { className: 'tag' }, names.get(id))))))))));
   if (!sittings.length) $('#days').append(el('p', { className: 'card' }, 'Vote for some restaurants and the plan appears here.'));
 }
 

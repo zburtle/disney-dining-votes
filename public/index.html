@@ -4,11 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Disney World Dining Vote</title>
+  <meta name="theme-color" content="#f3f4fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12131c" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <svg hidden>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/></symbol>
+    <symbol id="i-vote" viewBox="0 0 24 24"><path d="M6 3v5a3 3 0 0 0 6 0V3M9 3v18M18 21V3c-3 2-4 5-4 10h4"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5C5 15.5 3 12 3 8.8A4.8 4.8 0 0 1 12 6.5a4.8 4.8 0 0 1 9 2.3c0 3.2-2 6.7-9 11.7z"/></symbol>
+  </svg>
   <header>
-    <h1>🏰 Dining Vote</h1>
+    <h1><img src="/icon.svg" alt="" width="32" height="32">Dining Vote</h1>
     <button id="who" class="pill" hidden></button>
   </header>
   <p id="message" role="alert" hidden></p>
@@ -23,8 +33,8 @@
 
       <div id="join">
         <div class="card" id="existing" hidden>
-          <h2>Who are you?</h2>
-          <div id="people" class="chips"></div>
+          <h2 id="people-title">Who are you?</h2>
+          <div id="people"></div>
         </div>
         <form id="person-form" class="card">
           <h2 id="form-title">Join the trip</h2>
@@ -64,24 +74,28 @@
     </section>
 
     <section id="view-plan" hidden>
-      <div class="card row">
-        <label>Meals to plan per day
+      <div class="card"><div class="row">
+        <label>Meals per day
           <select id="max"><option>1</option><option>2</option><option>3</option></select>
         </label>
         <label>Show
           <select id="scope"><option value="all">Everyone</option><option value="me">Only mine</option></select>
         </label>
-      </div>
+      </div></div>
       <div id="alerts"></div>
+      <details id="notes" class="card" hidden>
+        <summary></summary>
+        <div id="notes-list"></div>
+      </details>
       <div id="days"></div>
     </section>
   </main>
 
-  <nav>
-    <button data-view="join">👤 Me</button>
-    <button data-view="vote">⭐ Vote</button>
-    <button data-view="plan">📅 Plan <span id="badge" hidden></span></button>
-  </nav>
+  <nav aria-label="Main"><div>
+    <button data-view="join"><span class="icon"><svg><use href="#i-user"/></svg></span>Me</button>
+    <button data-view="vote"><span class="icon"><svg><use href="#i-vote"/></svg></span>Vote</button>
+    <button data-view="plan"><span class="icon"><svg><use href="#i-plan"/></svg><span id="badge" hidden></span></span>Plan</button>
+  </div></nav>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
