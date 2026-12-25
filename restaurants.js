@@ -16,6 +16,7 @@ EPCOT|Akershus Royal Banquet Hall|BLD
 EPCOT|Biergarten Restaurant|LD
 EPCOT|Chefs de France|LD
 EPCOT|Coral Reef Restaurant|LD
+EPCOT|Epcot Around The World|D
 EPCOT|Garden Grill Restaurant|BLD
 EPCOT|La Hacienda de San Angel|D
 EPCOT|Le Cellier Steakhouse|LD
