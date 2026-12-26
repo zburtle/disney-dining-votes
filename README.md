@@ -14,9 +14,12 @@ npm test
 Or with Docker:
 
 ```sh
-docker build -t disney-dining-votes .
-docker run -d -p 3000:3000 -e PARTY_CODE=pick-something -v dining:/data --restart unless-stopped disney-dining-votes
+echo 'PARTY_CODE=pick-something' > .env
+docker compose up -d --build
 ```
+
+In Komodo, make a Stack from this Git repo (branch `main`, file `compose.yaml`) and put `PARTY_CODE`
+in its environment. Set `PORT` there too if 3000 is taken. Deploy again to update.
 
 Phones on the same Wi-Fi can use `http://<computer's address>:3000`. For family elsewhere, host it
 somewhere with a persistent disk, or put it behind a tunnel, and use HTTPS: over plain HTTP the
@@ -37,8 +40,10 @@ If someone forgets theirs, stop the app, clear the PIN (votes are kept) and star
 
 ```sh
 node reset-pin.js "Sam"
-# Docker, using your container's name:
-docker stop NAME && docker run --rm -v dining:/data disney-dining-votes node reset-pin.js "Sam" && docker start NAME
+# Docker:
+docker stop disney-dining
+docker run --rm -v disney-dining-data:/data disney-dining-votes node reset-pin.js "Sam"
+docker start disney-dining
 ```
 
 ## How the plan works

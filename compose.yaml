@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    image: disney-dining-votes
+    pull_policy: build # built from this repo, not downloaded from a registry
+    container_name: disney-dining
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PARTY_CODE: ${PARTY_CODE:?Set PARTY_CODE in .env or the Stack environment}
+    volumes:
+      - data:/data # names, votes and PINs; keep this volume
+
+volumes:
+  data:
+    name: disney-dining-data
