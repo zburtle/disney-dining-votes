@@ -14,19 +14,19 @@ npm test
 Or with Docker:
 
 ```sh
-echo 'PARTY_CODE=pick-something' > .env
+echo 'PARTY_CODE=pick-something' > .env   # optional
 docker compose up -d --build
 ```
 
-In Komodo, make a Stack from this Git repo (branch `main`, file `compose.yaml`) and put `PARTY_CODE`
-in its environment. Set `PORT` there too if 3000 is taken. Deploy again to update.
+In Komodo, make a Stack from this Git repo (branch `main`, file `compose.yaml`) and, if you
+want a party code, put `PARTY_CODE` in its environment. Set `PORT` there if 3000 is taken. Deploy again to update.
 
 Phones on the same Wi-Fi can use `http://<computer's address>:3000`. For family elsewhere, host it
 somewhere with a persistent disk, or put it behind a tunnel, and use HTTPS: over plain HTTP the
 party code and PINs travel unprotected.
 
-Settings: `PORT` (3000), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (none: anyone
-with the address can edit).
+Settings: `PORT` (3000), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (optional;
+without it anyone with the address can see names and dates, join, and vote).
 
 The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want as 1.
 

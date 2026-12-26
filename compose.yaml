@@ -8,7 +8,7 @@ services:
     ports:
       - "${PORT:-3000}:3000"
     environment:
-      PARTY_CODE: ${PARTY_CODE:?Set PARTY_CODE in .env or the Stack environment}
+      PARTY_CODE: ${PARTY_CODE:-} # optional; empty lets in anyone with the address
     volumes:
       - data:/data # names, votes and PINs; keep this volume
 
