@@ -41,7 +41,7 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
   if (!Number.isInteger(minParty) || minParty < 1) throw new Error('MIN_PARTY must be a whole number, 1 or more.');
   minAdults = Number(minAdults);
   if (!Number.isInteger(minAdults) || minAdults < 0) throw new Error('MIN_ADULTS must be a whole number, 0 or more.');
-  let data = { people: [], families: [], votes: {}, meals: {}, pins: {}, sessions: {}, custom: [], maxPerDay: 2 };
+  let data = { people: [], families: [], votes: {}, meals: {}, pins: {}, sessions: {}, cash: {}, custom: [], maxPerDay: 2 };
   try {
     data = { ...data, ...JSON.parse(await readFile(dataFile, 'utf8')) };
   } catch (error) {
@@ -56,6 +56,11 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
         const served = [...seed, ...data.custom].find(r => r.id === id)?.meals || [];
         mine[id] = mine[id].filter(m => served.includes(m));
         if (!mine[id].length) delete mine[id];
+      }
+    }
+    for (const mine of Object.values(data.cash)) {
+      for (const [id, meal] of Object.entries(mine)) {
+        if (![...seed, ...data.custom].find(r => r.id === id)?.meals.includes(meal)) delete mine[id];
       }
     }
   };
@@ -232,6 +237,7 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
       data.people = data.people.filter(p => p.id !== id);
       delete data.votes[id];
       delete data.meals[id];
+      delete data.cash[id];
       dropEmptyFamilies();
     } else if (method === 'PUT' && kind === 'families') {
       const family = data.families.find(f => f.id === id) || fail(404, 'That family is gone.');
@@ -252,11 +258,27 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
       else delete myMeals[body.restaurantId];
       if (body.value) mine[body.restaurantId] = body.value;
       else delete mine[body.restaurantId];
+      // Turning a place down, or picking another meal there, ends paying for it.
+      const paidMeal = data.cash[body.personId]?.[body.restaurantId];
+      if (paidMeal && (body.value <= 0 || (meals.length && !meals.includes(paidMeal)))) delete data.cash[body.personId][body.restaurantId];
+    } else if (method === 'PUT' && kind === 'cash') {
+      // Family members paying for one meal themselves instead of using credits.
+      const { personIds, restaurantId, meal, paying } = body;
+      if (!Array.isArray(personIds) || !personIds.length || personIds.length > 100) fail(400, 'Choose who is paying.');
+      for (const person of personIds) authorize(person, token);
+      const restaurant = state().restaurants.find(r => r.id === restaurantId) || fail(404, 'No such restaurant.');
+      if (restaurant.fillsIn || !restaurant.meals.includes(meal)) fail(400, 'That meal is not served there.');
+      if (paying && personIds.some(person => data.votes[person]?.[restaurantId] === HECK_NO)) fail(400, 'Someone there said heck no. Change that vote first.');
+      for (const person of personIds) {
+        if (paying) (data.cash[person] ||= {})[restaurantId] = meal;
+        else delete data.cash[person]?.[restaurantId];
+      }
     } else if (method === 'PUT' && kind === 'picks') {
       // Replaces one person's picks with a copy of a family member's.
       authorize(body.from, token);
       authorize(body.to, token);
       for (const kept of [data.votes, data.meals]) kept[body.to] = structuredClone(kept[body.from] || {});
+      delete data.cash[body.to];
     } else if (method === 'POST' && kind === 'restaurants') {
       authorize(body.personId, token);
       if (data.custom.length >= 100) fail(400, 'Too many added restaurants.');
@@ -267,7 +289,7 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
     } else if (method === 'DELETE' && kind === 'restaurants') {
       ownPlace(id, token);
       data.custom = data.custom.filter(r => r.id !== id);
-      for (const mine of [...Object.values(data.votes), ...Object.values(data.meals)]) delete mine[id];
+      for (const mine of [...Object.values(data.votes), ...Object.values(data.meals), ...Object.values(data.cash)]) delete mine[id];
     } else if (method === 'PUT' && kind === 'settings') {
       if (![1, 2].includes(body.maxPerDay)) fail(400, 'Choose 1 or 2.');
       data.maxPerDay = body.maxPerDay;

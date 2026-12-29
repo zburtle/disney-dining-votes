@@ -465,6 +465,24 @@ function renderTop() {
   if (!ranked.length) $('#top').append(el('li', { className: 'card' }, 'No votes yet. The favorites appear here as people vote.'));
 }
 
+// Lets family members join a planned meal, or pay for one they're at, without using credits.
+let payOpen = ''; // the meal whose list is open
+function payFor(personIds, restaurantId, meal, paying) {
+  return change('PUT', 'cash', { personIds, restaurantId, meal, paying });
+}
+function payList({ restaurantId, meal, date }) {
+  const family = state.people.filter(p => me && canActFor(p) && p.start <= date && date <= p.end && state.votes[p.id]?.[restaurantId] !== HECK_NO);
+  if (!family.length || state.restaurants.find(r => r.id === restaurantId).fillsIn) return null;
+  const key = `${restaurantId}|${meal}|${date}`, isOpen = payOpen === key;
+  const pays = p => state.cash[p.id]?.[restaurantId] === meal;
+  const chip = (label, who) => el('button', { type: 'button', className: who.every(pays) ? 'chip on' : 'chip', ariaPressed: String(who.every(pays)),
+    onclick: () => payFor(who.map(p => p.id), restaurantId, meal, !who.every(pays)) }, label);
+  return el('div', { className: 'pay' },
+    el('button', { type: 'button', className: 'link', ariaExpanded: String(isOpen), onclick: () => { payOpen = isOpen ? '' : key; renderPlan(); } }, 'Pay out of pocket'),
+    isOpen ? el('div', { className: 'pay-who' }, el('small', {}, 'Tap who is going and paying for themselves, without credits.'),
+      family.length > 1 ? chip('Whole family', family) : null, ...family.map(p => chip(p.name, [p]))) : null);
+}
+
 function renderPlan() {
   $('#max').value = state.maxPerDay;
   const onlyMine = $('#scope').value === 'me' && me;
@@ -472,7 +490,11 @@ function renderPlan() {
   const places = new Map(state.restaurants.map(r => [r.id, r]));
 
   const alerts = schedule.alerts.filter(a => !onlyMine || !a.personId || a.personId === me);
-  const card = a => el('div', { className: `alert ${a.level}` }, el('strong', {}, a.title), el('p', {}, a.detail));
+  const card = a => el('div', { className: `alert ${a.level}` }, el('strong', {}, a.title), el('p', {}, a.detail),
+    ...(a.pay || []).filter(() => canActFor(state.people.find(p => p.id === a.personId))).map(({ rid, meal }) => {
+      const paying = state.cash[a.personId]?.[rid] === meal;
+      return el('button', { type: 'button', onclick: () => payFor([a.personId], rid, meal, !paying) }, `${paying ? 'Stop paying' : 'Pay'} out of pocket for ${places.get(rid).name}`);
+    }));
   const notes = alerts.filter(a => a.level !== 'error');
   $('#alerts').replaceChildren(...alerts.filter(a => a.level === 'error').map(card));
   $('#notes').hidden = !notes.length;
@@ -489,7 +511,8 @@ function renderPlan() {
       el('span', { className: 'meal' }, s.meal),
       el('div', {},
         heading(places.get(s.restaurantId), join(placeOf(places.get(s.restaurantId)), s.people.length === 1 ? '1 person' : `${s.people.length} people`, cost(places.get(s.restaurantId), [s.meal]))),
-        el('small', { className: 'fans' }, ...s.people.map(id => voteTag(state.votes[id]?.[s.restaurantId], names.get(id))))))))));
+        el('small', { className: 'fans' }, ...s.people.map(id => voteTag(state.votes[id]?.[s.restaurantId], names.get(id) + (state.cash[id]?.[s.restaurantId] === s.meal ? ' · paying' : '')))),
+        payList(s)))))));
   if (!sittings.length) $('#days').append(el('p', { className: 'card' }, schedule.ranked.length && !onlyMine ? `Nothing planned yet. Every group needs ${groupNeeds(state)}.` : 'Vote for some restaurants and the plan appears here.'));
 }
 
@@ -506,8 +529,8 @@ function renderCredits(onlyMine) {
   $('#credits-list').replaceChildren(...rows.sort((a, b) => b.over - a.over).map(u => el('div', { className: 'credit' },
     el('strong', {}, u.family.name),
     ...u.pools.filter(p => p.total || p.used).map(pool),
-    u.over ? el('small', { className: 'danger' }, 'Pay for a meal or drop one to stay within credits') : null,
-    list('Pay separately', u.notCovered), list('Uses quick-service credits', u.quick), list('Not counted', u.unknown))));
+    u.over ? el('small', { className: 'danger' }, 'More than the credits entered. Check the number, or pay for a meal.') : null,
+    list('Paying out of pocket', u.paying), list('Pay separately', u.notCovered), list('Uses quick-service credits', u.quick), list('Not counted', u.unknown))));
 }
 
 function group(sittings) {

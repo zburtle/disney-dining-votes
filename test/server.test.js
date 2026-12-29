@@ -281,3 +281,20 @@ test('nobody votes on the fill-in place, and older votes for it are dropped', as
   const bo = await found(call, 'Bo', 'Jones');
   assert.equal((await call('PUT', 'votes', { personId: bo.id, restaurantId: 'resort-cafeteria', value: 1 }, bo.token))[0], 400);
 });
+
+test('family members can pay for a meal themselves, and only for their own family', async t => {
+  const { call } = await start(t);
+  const sam = await found(call, 'Sam', 'Smith');
+  const bo = await found(call, 'Bo', 'Jones');
+  const pay = (personIds, more, token = sam.token) => call('PUT', 'cash', { personIds, restaurantId: 'jaleo', meal: 'dinner', paying: true, ...more }, token);
+  assert.deepEqual((await pay([sam.id]))[1].cash, { [sam.id]: { jaleo: 'dinner' } });
+  assert.equal((await pay([sam.id, bo.id]))[0], 403);
+  assert.equal((await pay([]))[0], 400);
+  assert.equal((await pay([sam.id], { meal: 'breakfast' }))[0], 400);
+  assert.equal((await pay([sam.id], { restaurantId: 'resort-cafeteria' }))[0], 400);
+  assert.deepEqual((await pay([sam.id], { paying: false }))[1].cash, { [sam.id]: {} });
+  await pay([sam.id]);
+  const [, state] = await call('PUT', 'votes', { personId: sam.id, restaurantId: 'jaleo', value: -2 }, sam.token);
+  assert.deepEqual(state.cash[sam.id], {}, 'heck no ends it');
+  assert.equal((await pay([sam.id]))[0], 400);
+});

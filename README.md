@@ -65,10 +65,11 @@ docker start disney-dining
 - Must picks come first: the plan fits as many as it can, then goes for the most points. This is a
   search, not a proof. Checked against every possible plan for 1,000 small random parties with minimum
   sizes, it missed a possible Must in 10 and fell short on points in another 22. With no minimum it never
-  missed a Must.
+  missed a Must. With families short of credits it never went over them, and missed a possible Must
+  in 10 of 300.
 - One sit-down per meal per person, up to the daily limit, and no restaurant twice.
-- Resort Cafeteria isn't voted on. It fills in for whoever has no dinner on a night, as often as needed, as
-  long as they're enough for a group. Lunch isn't planned.
+- Resort Cafeteria isn't voted on. It fills in for whoever has no dinner on a night, such as a family out of credits. It
+  isn't one of the two dinners and has no minimum size, but kids don't go without an adult. Lunch isn't planned.
 - **Red** alerts: a must-do that didn't fit. **Yellow**: people who want the same place but can't
   all go together, or someone with no dinner group. **Blue**: wants that didn't fit.
 
@@ -78,7 +79,13 @@ Each person has an age group: adult (18+), 10–17, kid (3–9) or under 3. Disn
 adults (10 and up) and one for kids. Anyone in the family can enter them, and adults get a button for adding kids. Once a family has credits, cards show
 what each place costs and the **Plan** tab adds up what each family would use. Under 3s use no credits, and quick-service credits aren't tracked.
 
-Going over is flagged, but it doesn't change the plan: people can always pay for a meal. Costs are in
+The plan stays within each family's credits: Musts first, then Wants, then dinners someone else picked. One
+person's Wants stay within an equal share of the family's credits until the others are looked after. A
+family without enough credits for everyone skips that last kind. A pool with no number has no limit. To go anyway, tap
+**Pay out of pocket** under a meal on the **Plan** tab and choose yourself, relatives or the whole family. That
+person then counts as a Must for that place, uses no credits there, and stays signed up if the plan moves it to another day.
+
+Costs are in
 `credits.js`, taken from Disney's restaurant pages in December 2026. Only the breakfasts and dinners
 in the plan are counted, not lunches or snacks. Check with Disney before relying on them.
 

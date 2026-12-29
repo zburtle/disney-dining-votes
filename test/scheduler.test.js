@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { creditUse } from '../public/credits.js';
 import { buildSchedule, tripDays, MEALS, MUST, WANT, NO, HECK_NO, points } from '../public/scheduler.js';
 
 const person = (id, start, end = start) => ({ id, name: id, start, end });
@@ -149,9 +150,10 @@ test('the fill-in place takes nights with no dinner, and votes for it are ignore
   assert.ok(sittings.every(s => s.people.length === 4));
   assert.deepEqual(ranked, ['r']);
   assert.deepEqual(buildSchedule({ ...party, votes: {} }).sittings, [], 'no plan before anyone votes');
-  // Someone who can't join the only dinner isn't sent off alone.
-  const alone = buildSchedule({ ...party, votes: { ...party.votes, d: { r: HECK_NO } }, people: [...party.people, person('e', '2027-03-01', '2027-03-03')] });
-  assert.ok(alone.sittings.every(s => s.people.length >= 4));
+  // Someone who can't join the only dinner goes too, but a kid doesn't go alone.
+  const left = age => buildSchedule({ ...party, votes: { ...party.votes, e: { r: HECK_NO } }, people: [...party.people, { ...person('e', '2027-03-01', '2027-03-03'), age }] })
+    .sittings.filter(s => s.restaurantId === 'cafe').map(s => s.people.length).sort();
+  assert.deepEqual([left('adult'), left('kid')], [[1, 5, 5], [5, 5]]);
 });
 
 test('people with no preference make up the numbers for a second dinner', () => {
@@ -179,6 +181,52 @@ test('every group has enough adults, and adults with no preference make up the n
   // With one adult there, that's enough.
   const few = buildSchedule({ ...party, people: party.people.filter(p => !['b', 'c', 'd'].includes(p.id)), votes: { ...party.votes, a: { early: WANT } }, minAdults: 2 });
   assert.ok(few.sittings.length && few.sittings.every(s => s.people.includes('a')));
+});
+
+const fam = (id, family, more) => ({ ...person(id, '2027-03-01', '2027-03-03'), family, ...more });
+const priced = (id, credits, ...meals) => ({ ...place(id, ...meals), credits: Object.fromEntries(meals.map(m => [m, credits])) });
+
+test('the plan stays within a family\'s credits, must-dos first, and the rest fill in elsewhere', () => {
+  const party = {
+    people: [fam('a', 'f'), fam('b', 'f'), fam('k', 'f', { age: 'kid' }), fam('u', 'f', { age: 'under3' }), fam('x', 'g')],
+    families: [{ id: 'f', adult: 2, kid: 1 }, { id: 'g', adult: 0, kid: 0 }],
+    restaurants: [priced('r', 1, 'dinner'), priced('s', 1, 'dinner'), priced('t', 1, 'dinner'), { ...place('cafe', 'dinner'), fillsIn: true }],
+    votes: { a: { r: WANT, s: MUST }, x: { r: MUST, s: MUST, t: MUST } },
+  };
+  const { sittings } = buildSchedule(party);
+  const who = rid => sittings.filter(s => s.restaurantId === rid).flatMap(s => s.people).sort().join('');
+  assert.deepEqual(['s', 'cafe'].map(who), ['abkux', 'aabbkkuu'], 'the family goes to its must-do together, then has no credits');
+  assert.deepEqual([who('r'), who('t')], ['x', 'x']);
+  // One of them pays: they join, and only they do.
+  const paid = buildSchedule({ ...party, cash: { b: { t: 'dinner' } } }).sittings;
+  assert.ok(paid.find(s => s.restaurantId === 't').people.includes('b'));
+  // Paying for the must-do frees its credits for something else.
+  const freed = buildSchedule({ ...party, cash: Object.fromEntries(['a', 'b', 'k'].map(id => [id, { s: 'dinner' }])) }).sittings;
+  assert.equal(freed.filter(s => s.people.includes('a') && s.restaurantId !== 'cafe').length, 2);
+});
+
+test('a must-do beyond the family\'s credits says so and offers paying', () => {
+  const party = { people: [fam('a', 'f')], families: [{ id: 'f', adult: 1, kid: 0 }], restaurants: [priced('r', 2, 'dinner')], votes: { a: { r: MUST } } };
+  const { sittings, alerts } = buildSchedule(party);
+  assert.deepEqual([sittings, alerts[0].pay], [[], [{ rid: 'r', meal: 'dinner' }]]);
+  assert.match(alerts[0].detail, /takes 2 credits each, and their family has 1 left/);
+  assert.equal(buildSchedule({ ...party, cash: { a: { r: 'dinner' } } }).sittings.length, 1);
+});
+
+test('random families never go over their credits', () => {
+  let seed = 9;
+  const random = n => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 120; round++) {
+    const restaurants = Array.from({ length: 3 + random(6) }, (_, i) => priced(`r${i}`, [0, 1, 1, 2, 'quick'][random(5)], ...[['dinner'], ['breakfast'], MEALS][random(3)]));
+    const people = Array.from({ length: 4 + random(9) }, (_, i) => fam(`p${i}`, `f${random(3)}`, { age: ['adult', 'teen', 'kid', 'under3'][random(4)] }));
+    const families = [0, 1, 2].map(i => ({ id: `f${i}`, adult: random(3) ? 1 + random(12) : 0, kid: random(8) }));
+    const votes = Object.fromEntries(people.map(p => [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, MUST, NO, HECK_NO][random(5)]]))]));
+    const cash = Object.fromEntries(people.filter(() => !random(4)).map(p => { const r = restaurants[random(restaurants.length)]; return [p.id, { [r.id]: r.meals[0] }]; }));
+    const { sittings } = buildSchedule({ people, families, restaurants, votes, cash, minParty: 1 + random(4), minAdults: random(3) });
+    for (const use of creditUse({ people, families, restaurants, cash }, sittings)) {
+      for (const pool of use.pools) if (pool.total) assert.equal(pool.over, 0, `round ${round}: ${pool.used} of ${pool.total}`);
+    }
+  }
 });
 
 test('random parties: no group is ever below the minimum', () => {

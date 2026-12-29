@@ -169,3 +169,10 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 .tag.against { color: var(--muted); background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .tag.against svg { fill: none; stroke: currentColor; }
 @media (max-width: 359px) { .scale { gap: 0.3rem; } .scale .vote { font-size: 0.78rem; } }
+
+/* Paying for a planned meal without credits */
+.pay { margin-top: 0.4rem; }
+.link { min-height: 2.5rem; padding: 0; border: 0; background: none; color: var(--accent); font-size: 0.9rem; text-decoration: underline; text-underline-offset: 0.2em; }
+.pay-who { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pay-who small { flex-basis: 100%; }
+.alert button { margin-top: 0.6rem; }
