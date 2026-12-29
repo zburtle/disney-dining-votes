@@ -91,3 +91,9 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.equal(status, 200);
   assert.equal(again.votes[joined.added]['space-220'], 3);
 });
+
+test('every listed restaurant links to its menu, except the walk around EPCOT', async () => {
+  const { default: list } = await import('../restaurants.js');
+  assert.deepEqual(list.filter(r => !r.menu).map(r => r.id), ['epcot-around-the-world']);
+  assert.equal(new Set(list.map(r => r.menu)).size, list.length, 'two places share a link');
+});

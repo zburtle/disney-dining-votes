@@ -64,4 +64,5 @@ docker start disney-dining
 - The plan is recalculated after every vote, so vote first and book afterwards.
 - PINs stop mix-ups and casual meddling, not a determined attacker. Whoever picks a name first
   chooses its PIN, and anyone in the party can add restaurants or change meals per day.
-- The restaurant list is in `restaurants.js`. Check Disney's site for meal times and closures.
+- The restaurant list is in `restaurants.js` and its menu links are in `menus.js`. Restaurants
+  people add themselves have no menu link. Check Disney's site for meal times and closures.

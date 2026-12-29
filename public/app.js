@@ -125,6 +125,10 @@ function apply(result) {
 }
 
 const placeOf = r => r.resort || r.area;
+// A restaurant's name and details, with a link to its menu when there is one.
+const heading = (r, details) => el('div', { className: 'heading' },
+  el('div', {}, el('strong', {}, r.name), el('small', {}, details)),
+  r.menu ? el('a', { href: r.menu, target: '_blank', rel: 'noopener noreferrer', className: 'menu', ariaLabel: `Menu for ${r.name}, opens Disney's site` }, 'Menu') : null);
 const current = () => state?.people.find(p => p.id === me);
 
 function render() {
@@ -220,8 +224,7 @@ function renderVote() {
 
   $('#restaurants').replaceChildren(...rows.map(r => el('li', { className: 'card' },
     el('div', {},
-      el('strong', {}, r.name),
-      el('small', {}, `${placeOf(r)} · ${r.meals.join(', ')}`),
+      heading(r, `${placeOf(r)} · ${r.meals.join(', ')}`),
       fans(r.id).length ? el('small', { className: 'fans' },
         ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => el('span', { className: v[r.id] === MUST ? 'tag must' : 'tag', title: v[r.id] === MUST ? 'Must' : 'Want' },
           v[r.id] === MUST ? icon('heart') : null, [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
@@ -245,8 +248,7 @@ function renderTop() {
     return el('li', { className: 'card ranked' },
       el('span', { className: 'rank' }, String(rank)),
       el('div', {},
-        el('strong', {}, places.get(rid).name),
-        el('small', {}, [placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`].filter(Boolean).join(' · ')),
+        heading(places.get(rid), [placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`].filter(Boolean).join(' · ')),
         el('small', { className: 'fans' }, ...fans.map(p => el('span', { className: 'tag' },
           state.votes[p.id][rid] === MUST ? icon('heart') : null, names.get(p.id)))),
         el('small', { className: 'planned' }, tables.length
@@ -277,8 +279,7 @@ function renderPlan() {
     ...list.map(s => el('div', { className: 'sitting' },
       el('span', { className: 'meal' }, s.meal),
       el('div', {},
-        el('strong', {}, places.get(s.restaurantId).name),
-        el('small', {}, `${placeOf(places.get(s.restaurantId))} · ${s.people.length === 1 ? '1 person' : `${s.people.length} people`}`),
+        heading(places.get(s.restaurantId), `${placeOf(places.get(s.restaurantId))} · ${s.people.length === 1 ? '1 person' : `${s.people.length} people`}`),
         el('small', { className: 'fans' }, ...s.people.map(id => el('span', { className: 'tag' }, names.get(id))))))))));
   if (!sittings.length) $('#days').append(el('p', { className: 'card' }, 'Vote for some restaurants and the plan appears here.'));
 }

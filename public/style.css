@@ -127,3 +127,8 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 #person-form .row { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
 @media (min-width: 40rem) { .chips { flex-wrap: wrap; } }
 #alerts:empty { display: none; }
+
+.heading { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap); }
+.heading > div { min-width: 0; }
+/* Padding makes the link easy to tap without pushing the card's text around. */
+.menu { flex: none; margin: -0.6rem -0.75rem; padding: 0.6rem 0.75rem; color: var(--accent); font-size: 0.9rem; font-weight: 600; text-underline-offset: 0.2em; }
