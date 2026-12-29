@@ -244,6 +244,11 @@ export async function createApp({ dataFile, partyCode = '' }) {
       else delete myMeals[body.restaurantId];
       if (body.value) mine[body.restaurantId] = body.value;
       else delete mine[body.restaurantId];
+    } else if (method === 'PUT' && kind === 'picks') {
+      // Replaces one person's picks with a copy of a family member's.
+      authorize(body.from, token);
+      authorize(body.to, token);
+      for (const kept of [data.votes, data.meals]) kept[body.to] = structuredClone(kept[body.from] || {});
     } else if (method === 'POST' && kind === 'restaurants') {
       authorize(body.personId, token);
       if (data.custom.length >= 100) fail(400, 'Too many added restaurants.');

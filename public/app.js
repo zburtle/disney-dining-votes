@@ -284,6 +284,8 @@ function goTo(step, more = {}) {
   scrollTo(0, 0);
 }
 
+// The same places, each a Want or Must for the same meals.
+const picksKey = id => JSON.stringify(Object.entries(state.votes[id] || {}).map(([rid, v]) => [rid, v, state.meals[id]?.[rid]]).sort());
 const picksOf = id => Object.keys(state.votes[id] || {}).length;
 
 function renderSetup() {
@@ -330,7 +332,15 @@ function renderPicksStep() {
   const nameOf = id => state.people.find(p => p.id === id)?.name;
   $('#setup-picks-title').textContent = `${nameOf(me)}'s picks`;
   $('#setup-count').textContent = `${picksOf(me)} picked`;
+  const others = state.people.filter(p => canActFor(p) && p.id !== me && picksOf(p.id) && picksKey(p.id) !== picksKey(me));
+  $('#setup-copy').replaceChildren(...others.map(p => el('button', { type: 'button', onclick: () => copyPicks(p) }, `Same picks as ${p.name}`)));
   $('#setup-picks-next').textContent = at + 1 < queue.length ? `Next: ${nameOf(queue[at + 1])}` : 'Finish';
+}
+
+function copyPicks(from) {
+  const count = picksOf(me);
+  if (count && !confirm(`Replace ${current().name}'s ${count === 1 ? '1 pick' : `${count} picks`} with ${from.name}'s?`)) return;
+  change('PUT', 'picks', { from: from.id, to: me });
 }
 
 function renderVote() {

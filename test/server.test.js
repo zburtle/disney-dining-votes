@@ -103,6 +103,18 @@ test('a family acts for its own members and nobody else', async t => {
   assert.equal((await credits({ name: 'jones' }))[0], 409);
   assert.deepEqual((await credits())[1].families[0], { id: sam.family, name: 'Smith', adult: 8, kid: 4 });
 
+  // Copying picks replaces them, and the copy is separate from the original.
+  const copy = (from, to, token = sam.token) => call('PUT', 'picks', { from, to }, token);
+  await vote(sam.id, sam.token, { restaurantId: 'jaleo', value: 1 });
+  await vote(kit, sam.token, { restaurantId: 'kona-cafe-polynesian' });
+  for (const [from, to, token] of [[sam.id, kit, ''], [sam.id, bo.id], [bo.id, kit], [sam.id, kit, bo.token]]) assert.equal((await copy(from, to, token))[0], 403);
+  assert.equal((await copy('nobody', kit))[0], 404);
+  const [, copied] = await copy(sam.id, kit);
+  assert.deepEqual(copied.votes[kit], { 'space-220': 3, jaleo: 1 });
+  assert.deepEqual(copied.meals[kit], { 'space-220': ['dinner'], jaleo: ['dinner'] });
+  const [, changed] = await vote(kit, sam.token, { restaurantId: 'jaleo', value: 0 });
+  assert.equal(changed.votes[sam.id].jaleo, 1);
+
   // Moving to another family takes that family's PIN, and gives access there instead.
   const move = body => call('PUT', `people/${kit}`, { ...trip, name: 'Kit', ...body }, sam.token);
   assert.equal((await move({}))[1].people.find(p => p.id === kit).family, sam.family);
