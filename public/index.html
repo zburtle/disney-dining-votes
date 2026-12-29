@@ -33,6 +33,11 @@
       </form>
 
       <div id="join">
+        <div class="card" id="welcome">
+          <h2>First time here?</h2>
+          <p>Add your family and pick the restaurants you want. It takes a few minutes.</p>
+          <button type="button" class="primary" id="start-setup">Get started</button>
+        </div>
         <div class="card" id="existing" hidden>
           <h2 id="people-title">Who are you?</h2>
           <div id="people"></div>
@@ -76,7 +81,55 @@
       </div>
     </section>
 
+    <section id="view-setup" hidden>
+      <form id="setup-family" class="card">
+        <div><small>Step 1 of 4</small><h2>Your family</h2></div>
+        <label id="setup-which">Family <select name="family" required></select></label>
+        <label id="setup-name">Family name <input name="name" maxlength="60" autocomplete="off" placeholder="The Smiths"></label>
+        <label><span id="setup-pin-label"></span> <input class="pin" name="pin" type="text" inputmode="numeric" pattern="[0-9]*" minlength="4" maxlength="4" required autocomplete="off"></label>
+        <small id="setup-pin-hint"></small>
+        <div class="votes"><button type="button" class="back">Back</button><button class="primary">Next</button></div>
+      </form>
+      <form id="setup-people" class="card">
+        <div><small>Step 2 of 4</small><h2 id="setup-people-title"></h2></div>
+        <ul id="setup-members"></ul>
+        <label>Name <input name="name" maxlength="40" required autocomplete="off"></label>
+        <label>Age
+          <select name="age">
+            <option value="adult">Adult (10+)</option>
+            <option value="kid">Kid (3–9)</option>
+            <option value="under3">Under 3</option>
+          </select>
+        </label>
+        <div class="row">
+          <label>First day <input name="start" type="date" required></label>
+          <label>Last day <input name="end" type="date" required></label>
+        </div>
+        <button>Add another person</button>
+        <div class="votes"><button type="button" class="back">Back</button><button type="button" class="primary" id="setup-people-next">Next</button></div>
+      </form>
+      <form id="setup-credits" class="card">
+        <div><small>Step 3 of 4</small><h2>On a Disney dining plan?</h2></div>
+        <p>Enter your family's table-service credits for the whole trip. Leave these blank if you don't have any.</p>
+        <div class="row">
+          <label>Adult credits <input name="adult" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
+          <label>Kids credits <input name="kid" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
+        </div>
+        <div class="votes"><button type="button" class="back">Back</button><button class="primary">Next</button></div>
+      </form>
+      <div id="setup-done" class="card">
+        <h2>You're all set!</h2>
+        <ul id="setup-summary"></ul>
+        <p>The plan updates as everyone else votes. You can change your picks any time, on this phone or any other with your family's PIN.</p>
+        <button type="button" class="primary" id="setup-finish">See the plan</button>
+      </div>
+    </section>
+
     <section id="view-vote" hidden>
+      <div id="setup-picks" class="card" hidden>
+        <div><small>Step 4 of 4</small><h2 id="setup-picks-title"></h2></div>
+        <p>Tap <strong>Want</strong> for places that sound good and <strong>Must</strong> for the ones that can't be missed.</p>
+      </div>
       <div class="filters">
         <div class="search-row">
           <input id="search" type="search" placeholder="Search restaurants" aria-label="Search restaurants">
@@ -162,6 +215,11 @@
     </form>
   </dialog>
 
+  <div id="setup-bar" hidden><div>
+    <button type="button" class="back">Back</button>
+    <span id="setup-count" role="status"></span>
+    <button type="button" class="primary" id="setup-picks-next"></button>
+  </div></div>
   <nav aria-label="Main"><div>
     <button data-view="join"><span class="icon"><svg><use href="#i-user"/></svg></span>Me</button>
     <button data-view="vote"><span class="icon"><svg><use href="#i-vote"/></svg></span>Vote</button>

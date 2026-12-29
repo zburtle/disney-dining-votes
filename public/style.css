@@ -70,8 +70,8 @@ fieldset label > input { margin: 0; }
 dialog { width: min(20rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line); border-radius: 0.9rem; background: var(--card); color: var(--text); overflow-wrap: anywhere; }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog p { font-size: 0.9rem; color: var(--muted); }
-#pin input { font-size: 1.5rem; text-align: center; letter-spacing: 0.5rem; }
-#pin input.masked { -webkit-text-security: disc; }
+#pin input, input.pin { font-size: 1.5rem; text-align: center; letter-spacing: 0.5rem; }
+input.masked { -webkit-text-security: disc; }
 #pin-error, #edit-error { color: var(--red); }
 #pin-error:empty, #edit-error:empty { display: none; }
 button:disabled { opacity: 0.6; }
@@ -129,7 +129,7 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 #badge { position: absolute; top: -0.35rem; left: 1rem; min-width: 1.15rem; padding: 0 0.3rem; border-radius: 1rem; background: #c62828; color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
 
 /* Date fields need room for the full date and the picker icon. */
-#person-form .row { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
+#person-form .row, #setup-people .row { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
 @media (min-width: 40rem) { .chips { flex-wrap: wrap; } }
 #alerts:empty { display: none; }
 
@@ -148,3 +148,14 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 .credit { display: grid; gap: 0.35rem; padding-top: var(--gap); border-top: 1px solid var(--line); }
 .credit-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--gap); }
 .credit .danger { color: var(--red); }
+
+/* First-time setup */
+.back[hidden] + .primary { grid-column: 1 / -1; }
+#setup-members, #setup-summary { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+#setup-members:empty { display: none; }
+#setup-members li, #setup-summary li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap); padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--tint); }
+#setup-members small { flex: none; }
+#setup-bar { position: fixed; inset: auto 0 0; z-index: 2; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+#setup-bar > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--gap); max-width: 40rem; margin: 0 auto; padding: 0.5rem var(--pad); }
+#setup-count { text-align: center; font-size: 0.9rem; color: var(--muted); }
+#setup-picks-next { display: block; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

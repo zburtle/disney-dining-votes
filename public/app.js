@@ -15,6 +15,7 @@ let view = 'join';
 let area = 'All';
 let editing = false;
 let adding = false; // filling in the form for someone new while signed in
+let setup = null; // first-time setup: { step, newFamily, pin, queue, at }
 let seen = '';
 let schedule = null;
 let opened = ''; // restaurant whose meal buttons should animate in
@@ -102,6 +103,7 @@ function actAs(id) {
 
 function signOut() {
   family = '';
+  setup = null;
   store.set('token', '');
   actAs('');
 }
@@ -167,7 +169,10 @@ const current = () => state?.people.find(p => p.id === me);
 
 function render() {
   const person = current();
-  $('#who').hidden = !person;
+  if (view === 'setup' && !setup) view = 'join';
+  $('#who').hidden = !person || Boolean(setup);
+  $('nav').hidden = Boolean(setup);
+  $('#setup-bar').hidden = $('#setup-picks').hidden = setup?.step !== 'picks';
   $('#who').textContent = person ? person.name : '';
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `view-${view}`;
   for (const button of document.querySelectorAll('nav button')) {
@@ -180,10 +185,12 @@ function render() {
   const errors = schedule.alerts.filter(a => a.level === 'error').length;
   $('#badge').hidden = !errors;
   $('#badge').textContent = errors;
-  ({ join: renderJoin, vote: renderVote, top: renderTop, plan: renderPlan })[view]();
+  ({ join: renderJoin, setup: renderSetup, vote: renderVote, top: renderTop, plan: renderPlan })[view]();
 }
 
 function renderJoin() {
+  $('#welcome').hidden = Boolean(me);
+  $('#person-form').hidden = !me;
   $('#existing').hidden = !state.people.length;
   const button = p => el('button', {
     className: p.id === me ? 'person on' : 'person',
@@ -199,12 +206,12 @@ function renderJoin() {
     },
   }, el('span', {}, p.name), el('small', {}, formatRange(p.start, p.end)));
   $('#people').replaceChildren(...state.families.flatMap(f => [el('small', { className: 'group' }, f.name), ...membersOf(f).map(button)]));
-  $('#people-title').textContent = current() ? 'Switch person' : 'Who are you?';
+  $('#people-title').textContent = current() ? 'Switch person' : 'Already added? Pick your name';
   $('#join').classList.toggle('editing', editing || adding);
   renderFamilies();
   const person = current();
   $('#form-title').textContent = editing ? `${person.name}'s details` : 'Add a person';
-  $('#form-submit').textContent = editing ? 'Save' : adding ? 'Add' : 'Join';
+  $('#form-submit').textContent = editing ? 'Save' : 'Add';
   $('#cancel-edit').hidden = !editing;
   $('#remove').hidden = !editing;
   $('#remove').textContent = `Remove ${person?.name} from the trip`;
@@ -223,7 +230,6 @@ function renderFamilies() {
     select.value = options.some(([id]) => id === value) ? value : '';
     select.dataset.options = JSON.stringify(options);
   }
-  if (!state.families.length) select.value = 'new';
   showNewFamily();
 
   const form = $('#family-form');
@@ -264,9 +270,73 @@ function startEditing() {
   renderJoin();
 }
 
+// First-time setup: family, people, credits, then each person's picks on the usual Vote screen.
+function goTo(step, more = {}) {
+  setup = { ...setup, ...more, step };
+  view = step === 'picks' ? 'vote' : 'setup';
+  if (step === 'picks') {
+    actAs(setup.queue[setup.at]);
+    $('#search').value = '';
+    area = 'All';
+  }
+  show('');
+  render();
+  scrollTo(0, 0);
+}
+
+const picksOf = id => Object.keys(state.votes[id] || {}).length;
+
+function renderSetup() {
+  if (setup.step === 'people' && !family && !setup.newFamily) setup.step = 'family';
+  for (const step of ['family', 'people', 'credits', 'done']) $(`#setup-${step}`).hidden = setup.step !== step;
+  const members = family ? state.people.filter(canActFor) : [];
+
+  const { family: select } = $('#setup-family').elements;
+  const options = [['new', 'Create a new family'], ...state.families.map(f => [f.id, f.name])];
+  if (select.dataset.options !== JSON.stringify(options)) {
+    const { value } = select;
+    select.replaceChildren(...options.map(([id, name]) => el('option', { value: id }, name)));
+    select.value = options.some(([id]) => id === value) ? value : 'new';
+    select.dataset.options = JSON.stringify(options);
+  }
+  $('#setup-which').hidden = !state.families.length;
+  showSetupFamily();
+
+  const name = state.families.find(f => f.id === family)?.name || setup.newFamily;
+  $('#setup-people-title').textContent = members.length ? `Who else is in ${name}?` : `Who's in ${name}? Start with yourself`;
+  const ages = { kid: ' (kid)', under3: ' (under 3)' };
+  $('#setup-members').replaceChildren(...members.map(p => el('li', {},
+    el('span', {}, p.name + (ages[p.age] || '')), el('small', {}, formatRange(p.start, p.end)))));
+  $('#setup-people .back').hidden = members.length > 0; // the family is saved with its first person
+  $('#setup-summary').replaceChildren(...members.filter(p => p.age !== 'under3').map(p => el('li', {},
+    el('span', {}, p.name), el('small', {}, picksOf(p.id) === 1 ? '1 pick' : `${picksOf(p.id)} picks`))));
+}
+
+function showSetupFamily() {
+  const { family: select, name, pin } = $('#setup-family').elements;
+  const creating = select.value === 'new';
+  const needsPin = creating || !state.hasPin.includes(select.value);
+  $('#setup-name').hidden = !creating;
+  name.required = creating;
+  $('#setup-pin-label').textContent = needsPin ? 'Create a family PIN' : 'Family PIN';
+  $('#setup-pin-hint').textContent = needsPin
+    ? '4 digits. Your family uses it to sign in on other phones, so share it with them.'
+    : 'The 4 digits your family uses.';
+  pin.classList.toggle('masked', !needsPin);
+}
+
+function renderPicksStep() {
+  const { queue, at } = setup;
+  const nameOf = id => state.people.find(p => p.id === id)?.name;
+  $('#setup-picks-title').textContent = `${nameOf(me)}'s picks`;
+  $('#setup-count').textContent = `${picksOf(me)} picked`;
+  $('#setup-picks-next').textContent = at + 1 < queue.length ? `Next: ${nameOf(queue[at + 1])}` : 'Finish';
+}
+
 function renderVote() {
   const mates = state.people.filter(canActFor);
-  $('#proxy').hidden = !me || mates.length < 2;
+  $('#proxy').hidden = !me || mates.length < 2 || Boolean(setup);
+  if (setup) renderPicksStep();
   const options = JSON.stringify(mates.map(p => [p.id, p.name]));
   if ($('#proxy').dataset.options !== options) { // left alone otherwise, as it may be open
     $('#proxy').replaceChildren(...mates.map(p => el('option', { value: p.id }, `For ${p.name}`)));
@@ -300,7 +370,7 @@ function renderVote() {
     className: mine[r.id] === value ? 'vote on' : 'vote',
     ariaPressed: String(mine[r.id] === value),
     onclick: async () => {
-      if (!me) { view = 'join'; render(); show('Join or pick your name first.'); return; }
+      if (!me) { view = 'join'; render(); show('Get started or pick your name first.'); return; }
       if (!mine[r.id]) opened = r.id;
       await change('PUT', 'votes', { personId: me, restaurantId: r.id, value: mine[r.id] === value ? 0 : value, meals: myMeals(r.id) });
       if (opened === r.id) opened = '';
@@ -433,11 +503,13 @@ $('#code-form').onsubmit = event => {
   refresh();
 };
 
-$('#person-form').elements.start.onchange = event => {
-  const end = $('#person-form').elements.end;
-  end.min = event.target.value;
-  if (!end.value || end.value < event.target.value) end.value = event.target.value;
-};
+for (const form of [$('#person-form'), $('#setup-people')]) {
+  form.elements.start.onchange = event => {
+    const { end } = form.elements;
+    end.min = event.target.value;
+    if (!end.value || end.value < event.target.value) end.value = event.target.value;
+  };
+}
 
 $('#person-form').elements.family.onchange = event => {
   showNewFamily();
@@ -485,10 +557,12 @@ $('#person-form').onsubmit = async event => {
   });
 };
 
-$('#pin input').oninput = event => {
-  // Rewriting the value turns off the browser's length check, so only do it when needed.
-  if (/\D/.test(event.target.value)) event.target.value = event.target.value.replace(/\D/g, '');
-};
+for (const input of [$('#pin input'), $('#setup-family').elements.pin]) {
+  input.oninput = () => {
+    // Rewriting the value turns off the browser's length check, so only do it when needed.
+    if (/\D/.test(input.value)) input.value = input.value.replace(/\D/g, '');
+  };
+}
 $('#pin-cancel').onclick = () => $('#pin').close();
 $('#pin form').onsubmit = async event => {
   event.preventDefault();
@@ -507,6 +581,94 @@ $('#pin form').onsubmit = async event => {
   } finally {
     $('#pin-submit').disabled = false;
   }
+};
+
+$('#start-setup').onclick = () => {
+  for (const step of ['family', 'people', 'credits']) $(`#setup-${step}`).reset();
+  goTo('family');
+};
+for (const button of document.querySelectorAll('.back')) {
+  button.onclick = () => {
+    const { step, at } = setup;
+    if (step === 'family') { setup = null; view = 'join'; render(); }
+    else if (step === 'picks' && at > 0) goTo('picks', { at: at - 1 });
+    else goTo({ people: 'family', credits: 'people', picks: 'credits' }[step]);
+  };
+}
+$('#setup-family').elements.family.onchange = showSetupFamily;
+$('#setup-family').onsubmit = async event => {
+  event.preventDefault();
+  const { family: select, name, pin } = event.target.elements;
+  if (select.value === 'new') {
+    const newFamily = name.value.trim();
+    if (state.families.some(f => f.name.toLowerCase() === newFamily.toLowerCase())) { show(`"${newFamily}" is already a family. Pick it from the list to join it.`); return; }
+    goTo('people', { newFamily, pin: pin.value });
+    return;
+  }
+  const familyId = select.value;
+  try {
+    version++;
+    const result = await api('POST', 'pin', { familyId, pin: pin.value, create: !state.hasPin.includes(familyId) });
+    version++;
+    store.set('token', result.token);
+    family = familyId;
+    actAs('');
+    apply(result);
+    goTo('people', { newFamily: '', pin: '' });
+  } catch (error) {
+    pin.value = '';
+    if (error.status === 409) await refresh(); // someone just set or cleared this PIN
+    show(error.message);
+  }
+};
+
+async function addMember() {
+  const form = $('#setup-people');
+  const body = Object.fromEntries(new FormData(form));
+  Object.assign(body, family ? { family } : { newFamily: setup.newFamily, pin: setup.pin });
+  const result = await change('POST', 'people', body);
+  if (!result) return false;
+  carryOnAs(result.added, result);
+  form.elements.name.value = ''; // dates stay, as most families travel together
+  form.elements.age.value = 'adult';
+  return true;
+}
+$('#setup-people').onsubmit = async event => {
+  event.preventDefault();
+  if (await addMember()) { render(); scrollTo(0, 0); event.target.elements.name.focus(); }
+};
+$('#setup-people-next').onclick = async () => {
+  const form = $('#setup-people');
+  const someone = family && state.people.some(canActFor);
+  // Anyone still typed in is added too, not lost.
+  if (!someone || form.elements.name.value.trim()) {
+    if (!form.reportValidity() || !await addMember()) return;
+  }
+  const mine = state.families.find(f => f.id === family);
+  for (const key of ['adult', 'kid']) $('#setup-credits').elements[key].value = mine[key] || '';
+  goTo('credits');
+};
+
+$('#setup-credits').onsubmit = async event => {
+  event.preventDefault();
+  const { adult, kid } = event.target.elements;
+  const { name } = state.families.find(f => f.id === family);
+  if (!await change('PUT', `families/${family}`, { name, adult: Number(adult.value), kid: Number(kid.value) })) return;
+  // Under 3s don't need picks of their own, and nobody goes twice when joining a family that has voted.
+  const queue = state.people.filter(p => canActFor(p) && p.age !== 'under3' && (setup.queue?.includes(p.id) || !picksOf(p.id))).map(p => p.id);
+  if (queue.length) goTo('picks', { queue, at: 0 }); else goTo('done');
+};
+$('#setup-picks-next').onclick = () => {
+  if (setup.at + 1 < setup.queue.length) goTo('picks', { at: setup.at + 1 }); else goTo('done');
+};
+$('#setup-finish').onclick = () => {
+  const first = setup.queue?.[0] || state.people.find(canActFor)?.id;
+  setup = null;
+  $('#search').value = '';
+  actAs(first);
+  view = 'plan';
+  render();
+  scrollTo(0, 0);
 };
 
 $('#cancel-edit').onclick = () => {
@@ -534,7 +696,7 @@ const placeFrom = form => ({
 $('#add-form').onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
-  if (!me) { view = 'join'; render(); scrollTo(0, 0); show('Join or pick your name first.'); return; }
+  if (!me) { view = 'join'; render(); scrollTo(0, 0); show('Get started or pick your name first.'); return; }
   if (await change('POST', 'restaurants', { ...placeFrom(form), personId: me })) form.reset();
 };
 

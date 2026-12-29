@@ -114,7 +114,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (end < start) fail(400, 'The last day is before the first day.');
     if (tripDays(start, end).length > 30) fail(400, 'Trips can be at most 30 days.');
     if (data.people.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
-      fail(409, `"${name}" is already on the list. Pick them under "Who are you?"`);
+      fail(409, `"${name}" is already on the list. Use a different name, or pick them from the list.`);
     }
     const result = { id, name, start, end };
     if (body.age !== undefined) {
