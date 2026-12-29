@@ -1,5 +1,7 @@
-// Disney's age groups. Under 3s eat free and get no credits.
-export const AGES = ['adult', 'kid', 'under3'];
+// A "teen" is 10 to 17: Disney gives them adult credits, but a group still needs grown-ups with them.
+// Under 3s eat free and get no credits.
+export const AGES = ['adult', 'teen', 'kid', 'under3'];
+const creditPool = person => (person.age === 'teen' ? 'adult' : person.age || 'adult');
 export const COSTS = [0, 1, 2, 'quick'];
 
 const label = cost => ({ 0: 'not on dining plans', 1: '1 credit', 2: '2 credits', quick: '1 quick credit' })[cost];
@@ -19,7 +21,7 @@ export function creditUse({ people, families, restaurants }, sittings) {
   return families.filter(f => f.adult || f.kid).map(family => {
     const notCovered = new Set(), quick = new Set(), unknown = new Set();
     const pools = ['adult', 'kid'].map(age => {
-      const members = people.filter(p => p.family === family.id && (p.age || 'adult') === age).map(person => {
+      const members = people.filter(p => p.family === family.id && creditPool(p) === age).map(person => {
         let used = 0;
         for (const s of sittings.filter(x => x.people.includes(person.id))) {
           const place = places.get(s.restaurantId);

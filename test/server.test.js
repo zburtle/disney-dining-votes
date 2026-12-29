@@ -50,7 +50,7 @@ test('the first member creates the family PIN, and joining takes it', async t =>
     [{ name: 'Sam', newFamily: ' ', pin: '1234' }, 400],
     [{ name: 'Sam', newFamily: 'Smith', pin: '1234', end: '2027-02-01' }, 400],
     [{ name: 'Sam', newFamily: 'Smith', pin: '1234', end: '2027-02-30' }, 400],
-    [{ name: 'Sam', newFamily: 'Smith', pin: '1234', age: 'teen' }, 400],
+    [{ name: 'Sam', newFamily: 'Smith', pin: '1234', age: 'grown' }, 400],
     [{ name: 'Sam', family: 'nope', pin: '1234' }, 404],
   ]) assert.equal((await add(body))[0], status, JSON.stringify(body));
   let [, state] = await call('GET', 'state');
@@ -70,7 +70,7 @@ test('the first member creates the family PIN, and joining takes it', async t =>
 
   const [, kit] = await add({ name: 'Kit', age: 'kid', family: sam.family, pin: '1234' });
   assert.ok(kit.token);
-  const [ok, lily] = await add({ name: 'Lily', family: sam.family }, sam.token);
+  const [ok, lily] = await add({ name: 'Lily', age: 'teen', family: sam.family }, sam.token);
   assert.equal(ok, 200, 'a phone already signed in to the family needs no PIN');
   assert.equal(lily.token, undefined);
 

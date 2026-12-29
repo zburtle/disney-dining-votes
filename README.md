@@ -59,7 +59,7 @@ docker start disney-dining
   family. If the only choices are a Heck no or somewhere they've been, they have no group that night,
   and the plan says so.
 - Every group, breakfast or dinner, has at least `MIN_PARTY` people, and `MIN_ADULTS` of them are
-  adults (10 and up, as on the dining plans). People with no preference make up
+  adults (18 and up). People with no preference make up
   the numbers where they're needed. On days with fewer people or adults than that, whoever is there is enough.
 - Breakfast has no limit on groups, and only people who asked for it are included.
 - Must picks come first: the plan fits as many as it can, then goes for the most points. This is a
@@ -72,8 +72,8 @@ docker start disney-dining
 
 ## Dining credits
 
-Each person has an age group: adult (10+), kid (3–9) or under 3, the groups Disney uses. A family shares two pools of table-service credits for the whole trip, one for
-adults and one for kids. Anyone in the family can enter them, and adults get a button for adding kids. Once a family has credits, cards show
+Each person has an age group: adult (18+), 10–17, kid (3–9) or under 3. Disney gives 10–17s adult credits, but they don't count as adults when groups are made. A family shares two pools of table-service credits for the whole trip, one for
+adults (10 and up) and one for kids. Anyone in the family can enter them, and adults get a button for adding kids. Once a family has credits, cards show
 what each place costs and the **Plan** tab adds up what each family would use. Under 3s use no credits, and quick-service credits aren't tracked.
 
 Going over is flagged, but it doesn't change the plan: people can always pay for a meal. Costs are in

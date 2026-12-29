@@ -167,6 +167,8 @@ const join = (...parts) => parts.filter(Boolean).join('\u00a0· ');
 const membersOf = f => state.people.filter(p => p.family === f.id);
 const current = () => state?.people.find(p => p.id === me);
 
+const ages = { teen: ' (10–17)', kid: ' (kid)', under3: ' (under 3)' };
+
 let planTimer = 0;
 function showPlan() {
   schedule ||= buildSchedule(state);
@@ -244,7 +246,6 @@ function renderFamilies() {
   form.hidden = !mine || adding;
   if (!mine) { form.dataset.saved = ''; return; }
   $('#add-kid').hidden = (current().age || 'adult') !== 'adult';
-  const ages = { kid: ' (kid)', under3: ' (under 3)' };
   $('#family-members').textContent = membersOf(mine).map(p => p.name + (ages[p.age] || '')).join(', ');
   if (form.dataset.saved !== JSON.stringify(mine)) {
     for (const key of ['name', 'adult', 'kid']) form.elements[key].value = mine[key] || '';
@@ -314,7 +315,6 @@ function renderSetup() {
 
   const name = state.families.find(f => f.id === family)?.name || setup.newFamily;
   $('#setup-people-title').textContent = members.length ? `Who else is in ${name}?` : `Who's in ${name}? Start with yourself`;
-  const ages = { kid: ' (kid)', under3: ' (under 3)' };
   $('#setup-members').replaceChildren(...members.map(p => el('li', {},
     el('span', {}, p.name + (ages[p.age] || '')), el('small', {}, formatRange(p.start, p.end)))));
   $('#setup-people .back').hidden = members.length > 0; // the family is saved with its first person
@@ -499,7 +499,7 @@ function renderCredits(onlyMine) {
   $('#credits summary').textContent = `Dining credits${over ? ` (${over} over)` : ''}`;
   const list = (label, names) => (names.length ? el('small', {}, `${label}: ${names.join(', ')}`) : null);
   const pool = ({ age, total, used, over: extra, members }) => el('div', {},
-    el('div', { className: 'credit-top' }, el('span', {}, age === 'kid' ? 'Kids' : 'Adults'),
+    el('div', { className: 'credit-top' }, el('span', {}, age === 'kid' ? 'Kids (3–9)' : 'Adults (10+)'),
       el('span', { className: extra ? 'danger' : '' }, `${used} of ${total} credits${extra ? `, ${extra} over` : ''}`)),
     members.length ? el('small', {}, members.map(m => `${m.name} ${m.used}`).join(', ')) : null);
   $('#credits-list').replaceChildren(...rows.sort((a, b) => b.over - a.over).map(u => el('div', { className: 'credit' },

@@ -54,7 +54,7 @@
           <div class="row">
             <label>Age
               <select name="age">
-                <option value="adult">Adult (10+)</option>
+                <option value="adult">Adult (18+)</option><option value="teen">10–17</option>
                 <option value="kid">Kid (3–9)</option>
                 <option value="under3">Under 3</option>
               </select>
@@ -76,7 +76,7 @@
             <label>Adult credits <input name="adult" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
             <label>Kids credits <input name="kid" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
           </div>
-          <small>Table-service dining credits for the whole trip, added up for everyone in the family.</small>
+          <small>Table-service dining credits for the whole trip, added up for everyone in the family. Ages 10 and up use adult credits.</small>
           <button class="primary" id="family-save">Save</button>
           <button type="button" id="add-kid" hidden>Add a kid to this family</button>
         </form>
@@ -98,7 +98,7 @@
         <label>Name <input name="name" maxlength="40" required autocomplete="off"></label>
         <label>Age
           <select name="age">
-            <option value="adult">Adult (10+)</option>
+            <option value="adult">Adult (18+)</option><option value="teen">10–17</option>
             <option value="kid">Kid (3–9)</option>
             <option value="under3">Under 3</option>
           </select>
@@ -112,7 +112,7 @@
       </form>
       <form id="setup-credits" class="card">
         <div><small>Step 3 of 4</small><h2>On a Disney dining plan?</h2></div>
-        <p>Enter your family's table-service credits for the whole trip. Leave these blank if you don't have any.</p>
+        <p>Enter your family's table-service credits for the whole trip. Ages 10 and up use adult credits. Leave these blank if you don't have any.</p>
         <div class="row">
           <label>Adult credits <input name="adult" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
           <label>Kids credits <input name="kid" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>

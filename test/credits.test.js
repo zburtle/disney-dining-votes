@@ -25,9 +25,9 @@ test('costs read naturally', () => {
   assert.equal(creditText(find('epcot-around-the-world')), '');
 });
 
-test('a family pools adult and kid credits separately', () => {
+test('a family pools adult and kid credits separately, and 10-17s use adult ones', () => {
   const people = [
-    { id: 'a', name: 'A', family: 'f' }, { id: 'b', name: 'B', family: 'f', age: 'adult' },
+    { id: 'a', name: 'A', family: 'f' }, { id: 'b', name: 'B', family: 'f', age: 'teen' },
     { id: 'k', name: 'K', family: 'f', age: 'kid' }, { id: 'u', name: 'U', family: 'f', age: 'under3' },
     { id: 'x', name: 'X' }, { id: 'z', name: 'Z', family: 'none' },
   ];
