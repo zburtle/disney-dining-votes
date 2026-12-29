@@ -36,9 +36,11 @@ function moveIntoFamilies(data) {
   return JSON.stringify(data) !== before;
 }
 
-export async function createApp({ dataFile, partyCode = '', minParty = 4 }) {
+export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdults = 2 }) {
   minParty = Number(minParty);
   if (!Number.isInteger(minParty) || minParty < 1) throw new Error('MIN_PARTY must be a whole number, 1 or more.');
+  minAdults = Number(minAdults);
+  if (!Number.isInteger(minAdults) || minAdults < 0) throw new Error('MIN_ADULTS must be a whole number, 0 or more.');
   let data = { people: [], families: [], votes: {}, meals: {}, pins: {}, sessions: {}, custom: [], maxPerDay: 2 };
   try {
     data = { ...data, ...JSON.parse(await readFile(dataFile, 'utf8')) };
@@ -76,7 +78,7 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4 }) {
   // Everything the page sees. PINs and sessions stay here; only which families have a PIN is shared.
   const state = () => {
     const { pins, sessions, ...shared } = data;
-    return { ...shared, minParty, hasPin: Object.keys(pins), restaurants: [...seed, ...data.custom] };
+    return { ...shared, minParty, minAdults, hasPin: Object.keys(pins), restaurants: [...seed, ...data.custom] };
   };
   const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
   const text = (value, label, max) => {
@@ -318,6 +320,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     dataFile: process.env.DATA_FILE || join(root, 'data', 'party.json'),
     partyCode: process.env.PARTY_CODE,
     minParty: process.env.MIN_PARTY || undefined,
+    minAdults: process.env.MIN_ADULTS || undefined,
   });
   app.listen(port, () => console.log(`Disney dining planner on http://localhost:${port}`));
 }

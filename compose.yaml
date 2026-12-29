@@ -11,6 +11,7 @@ services:
     environment:
       PARTY_CODE: ${PARTY_CODE:-} # optional; empty lets in anyone with the address
       MIN_PARTY: ${MIN_PARTY:-4} # fewest people in a group, or everyone there on days with fewer
+      MIN_ADULTS: ${MIN_ADULTS:-2} # fewest adults in a group; 0 for no minimum
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/"]
       interval: 30s

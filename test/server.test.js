@@ -264,8 +264,10 @@ test('only the family of whoever added a place can edit or delete it', async t =
   assert.equal((await call('DELETE', `restaurants/${id}`, undefined, bo.token))[0], 404);
 });
 
-test('the minimum party size is 4 unless set, and a bad one stops the server', async t => {
+test('groups are at least 4 people and 2 adults unless set, and a bad number stops the server', async t => {
   const { call, dataFile } = await start(t);
-  assert.equal((await call('GET', 'state'))[1].minParty, 4);
+  const [, state] = await call('GET', 'state');
+  assert.deepEqual([state.minParty, state.minAdults], [4, 2]);
   await assert.rejects(createApp({ dataFile, minParty: 'four' }), /MIN_PARTY/);
+  await assert.rejects(createApp({ dataFile, minAdults: -1 }), /MIN_ADULTS/);
 });

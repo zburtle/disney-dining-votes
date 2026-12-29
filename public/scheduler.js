@@ -35,13 +35,20 @@ export function formatRange(start, end) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// What a group needs, in words.
+export function groupNeeds({ minParty, minAdults }) {
+  const size = Math.max(minParty, minAdults);
+  const needs = [size > minAdults && `${size} people`, minAdults && plural(minAdults, 'adult')].filter(Boolean).join(', including ');
+  return `at least ${needs}, or everyone there on days with fewer`;
+}
+
 // The meals someone would go to a restaurant for: their picks, or everything it serves.
 export function mealsFor(meals, personId, restaurant) {
   const picked = restaurant.meals.filter(m => meals?.[personId]?.[restaurant.id]?.includes(m));
   return picked.length ? picked : restaurant.meals;
 }
 
-export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDay = 2, minParty = 1 }) {
+export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDay = 2, minParty = 1, minAdults = 0 }) {
   const byId = new Map(restaurants.map(r => [r.id, r]));
   const wanted = new Map(); // restaurant id -> [{ person, value, meals }], for Want and Must only
   const totals = new Map(); // restaurant id -> points
@@ -58,15 +65,15 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
   const ranked = [...totals.keys()].sort((a, b) =>
     score(b) - score(a) || byId.get(a).meals.length - byId.get(b).meals.length || byId.get(a).name.localeCompare(byId.get(b).name));
 
-  const sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty })
+  const sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults })
     .sort((a, b) => a.date.localeCompare(b.date) || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || b.people.length - a.people.length || a.restaurantId.localeCompare(b.restaurantId));
-  return { sittings, alerts: findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minParty }), ranked, score };
+  return { sittings, alerts: findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minParty, minAdults }), ranked, score };
 }
 
 const BIG = 10000; // one more must-do beats any number of points
 const worth = value => (value === MUST ? BIG : 0) + points(value);
 
-function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
+function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults }) {
   // Numbered for speed: this runs on phones. A slot is a date's breakfast (even) or dinner (odd).
   const dates = [...new Set(people.flatMap(p => tripDays(p.start, p.end)))].sort();
   const slotOf = (date, meal) => dates.indexOf(date) * 2 + (meal === 'dinner' ? 1 : 0);
@@ -154,8 +161,12 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
   const plans = guests.map(g => planFor(g));
   const present = offers.map((_, slot) => guests.flatMap((g, i) => (g.nights.includes(slot | 1) ? [i] : [])));
 
-  // On days with fewer people than the minimum, everyone there makes a group.
+  // On days with fewer people or adults than the minimum, whoever is there is enough.
+  const isAdult = people.map(p => (p.age || 'adult') === 'adult');
+  const adultsIn = who => who.filter(i => isAdult[i]).length;
   const least = present.map(who => Math.min(minParty, who.length));
+  const leastAdults = present.map(who => Math.min(minAdults, adultsIn(who)));
+  const limited = minParty > 1 || minAdults > 0;
 
   // Every sitting that someone wants, with the people who want it. Each costs a little, so people
   // share one when it makes no difference to anybody.
@@ -163,7 +174,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
   offers.forEach((_, slot) => places.forEach((_rid, r) => {
     const fans = present[slot].filter(i => guests[i].picks.some(p => p.r === r && p.slots.includes(slot)));
     const able = isDinner(slot) ? present[slot].filter(i => guests[i].vote[r] !== HECK_NO) : fans;
-    if (fans.length && able.length >= least[slot]) candidates.push({ slot, r, fans, affected: isDinner(slot) ? present[slot] : fans, price: isDinner(slot) ? 0.007 : 0.01 });
+    if (fans.length && able.length >= least[slot] && adultsIn(able) >= leastAdults[slot]) candidates.push({ slot, r, fans, affected: isDinner(slot) ? present[slot] : fans, price: isDinner(slot) ? 0.007 : 0.01 });
   }));
   const isOn = c => offers[c.slot].includes(c.r);
   const put = c => { offers[c.slot] = [...offers[c.slot], c.r]; };
@@ -173,21 +184,32 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
   // preference between a night's two dinners can make up the numbers at either.
   const canMove = (i, slot, from, to) => to !== from && !plans[i].been.includes(to) && guests[i].vote[to] !== HECK_NO
     && (guests[i].vote[to] === NO) === (guests[i].vote[from] === NO);
-  const heads = new Int32Array(offers.length * places.length), floaters = new Int32Array(offers.length);
+  const size = offers.length * places.length;
+  const heads = new Int32Array(size), adults = new Int32Array(size); // slot and place -> people settled there
+  const floaters = new Int32Array(offers.length), adultFloaters = new Int32Array(offers.length);
   function shortfall() {
-    if (minParty <= 1) return 0;
-    heads.fill(0);
-    floaters.fill(0);
+    if (!limited) return 0;
+    for (const counts of [heads, adults, floaters, adultFloaters]) counts.fill(0);
     plans.forEach((plan, i) => {
       for (const { slot, r, extra } of plan.seats) {
-        if (extra && offers[slot].some(to => canMove(i, slot, r, to))) floaters[slot]++; else heads[slot * places.length + r]++;
+        const floats = extra && offers[slot].some(to => canMove(i, slot, r, to));
+        const at = floats ? slot : slot * places.length + r;
+        (floats ? floaters : heads)[at]++;
+        if (isAdult[i]) (floats ? adultFloaters : adults)[at]++;
       }
     });
     let short = 0;
     offers.forEach((list, slot) => {
-      let need = 0;
-      for (const r of list) need += Math.max(0, least[slot] - heads[slot * places.length + r]);
-      short += Math.max(0, need - floaters[slot]);
+      // Adults who fill an adult's place count toward the size too.
+      let needAdults = 0, needMore = 0;
+      for (const r of list) {
+        const at = slot * places.length + r;
+        const missing = Math.max(0, leastAdults[slot] - adults[at]);
+        needAdults += missing;
+        needMore += Math.max(0, least[slot] - heads[at] - missing);
+      }
+      const used = Math.min(needAdults, adultFloaters[slot]);
+      short += needAdults - used + Math.max(0, needMore - (floaters[slot] - used));
     });
     return short;
   }
@@ -196,7 +218,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
   const gainFor = (c, who, atLeast) => {
     const next = who.map(i => planFor(guests[i]));
     const gain = next.reduce((n, plan, k) => n + plan.total - plans[who[k]].total, 0);
-    if (minParty <= 1 || (!short && gain <= atLeast)) return gain;
+    if (!limited || (!short && gain <= atLeast)) return gain;
     const before = who.map(i => plans[i]);
     who.forEach((i, k) => { plans[i] = next[k]; });
     const after = shortfall();
@@ -221,7 +243,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
       for (const { c, bound, luck } of open) {
         if (bound * luck <= value) break;
         // Only people who'd notice: fans, those there against their wishes, and those who'd have to go.
-        const who = isDinner(c.slot) && minParty <= 1 ? c.affected.filter(i => c.fans.includes(i) || plans[i].forced.length || guests[i].vote[c.r] === NO) : c.affected;
+        const who = isDinner(c.slot) && !limited ? c.affected.filter(i => c.fans.includes(i) || plans[i].forced.length || guests[i].vote[c.r] === NO) : c.affected;
         put(c);
         const gain = (gainFor(c, who, value / luck + c.price) - c.price) * luck;
         drop(c);
@@ -258,7 +280,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
         : on.map(c => [random(), c]).sort((a, b) => a[0] - b[0]).slice(0, count).map(x => x[1]);
     gone.forEach(drop);
     // Someone with two equally good options may be needed at the other one to make up a group.
-    const swayed = minParty > 1 ? guests.flatMap((g, i) => (g.picks.length && random() < 0.4 ? [i] : [])) : [];
+    const swayed = limited ? guests.flatMap((g, i) => (g.picks.length && random() < 0.4 ? [i] : [])) : [];
     for (const i of swayed) {
       guests[i].picks = shuffle(guests[i].picks).sort((a, b) => b.worth - a.worth).map(pick => ({ ...pick, slots: shuffle(pick.slots) }));
     }
@@ -288,34 +310,42 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
       plans[i] = planFor(guest, (slot, r) => table(slot, r).length + 1000 * family(i, table(slot, r)));
       for (const s of plans[i].seats) if (s.extra) table(s.slot, s.r).push(i);
     });
-    offers.forEach((list, slot) => list.forEach(to => {
+    // Moves people over to a dinner until it has enough, as long as the one they leave is still allowed.
+    const makeUp = (slot, to, enough, allowed) => {
       const there = table(slot, to);
-      while (there.length < least[slot]) {
+      while (!enough(there)) {
         let move = null;
-        for (const from of list) {
+        for (const from of offers[slot]) {
+          if (from === to) continue;
           const here = table(slot, from);
-          if (from === to || here.length <= least[slot]) continue;
           for (const i of here) {
             const seat = plans[i].seats.find(s => s.slot === slot);
-            if (!seat.extra || !canMove(i, slot, from, to)) continue;
+            if (!seat.extra || !canMove(i, slot, from, to) || !allowed(here.filter(k => k !== i), i)) continue;
             const pull = family(i, there) - family(i, here);
             if (!move || pull > move.pull) move = { i, seat, here, from, pull };
           }
         }
-        if (!move) break;
+        if (!move) return;
         move.here.splice(move.here.indexOf(move.i), 1);
         there.push(move.i);
         move.seat.r = to;
         plans[move.i].been = plans[move.i].been.map(r => (r === move.from ? to : r));
       }
-    }));
+    };
+    // Adults first, whatever that does to the sizes; then the sizes.
+    offers.forEach((list, slot) => {
+      const adultsOk = who => adultsIn(who) >= leastAdults[slot];
+      const sizeOk = who => who.length >= least[slot];
+      for (const to of list) makeUp(slot, to, adultsOk, (left, i) => isAdult[i] && adultsOk(left));
+      for (const to of list) makeUp(slot, to, sizeOk, left => adultsOk(left) && sizeOk(left));
+    });
     return [...tables.values()];
   }
 
   let tables = seat();
   // Moving people about can, rarely, leave a group short after all. Never plan one that is.
   for (;;) {
-    const small = tables.filter(t => t.who.length && t.who.length < least[t.slot]);
+    const small = tables.filter(t => t.who.length && (t.who.length < least[t.slot] || adultsIn(t.who) < leastAdults[t.slot]));
     if (!small.length) break;
     small.sort((a, b) => a.who.length - b.who.length);
     drop(small[0]);
@@ -326,7 +356,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty }) {
     .map(({ slot, r, who }) => ({ date: dates[slot >> 1], meal: isDinner(slot) ? 'dinner' : 'breakfast', restaurantId: places[r], people: who.map(i => people[i].id) }));
 }
 
-function findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minParty }) {
+function findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minParty, minAdults }) {
   const alerts = [];
   const name = new Map(people.map(p => [p.id, p.name]));
   const got = new Set(sittings.flatMap(s => s.people.map(p => `${p}|${s.restaurantId}`)));
@@ -347,7 +377,7 @@ function findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minPart
       alerts.push({
         level: 'error', personId: person.id,
         title: `${person.name} can't fit ${plural(musts.length, 'must-do')}`,
-        detail: [`Left out: ${musts.map(r => byId.get(r).name).join(', ')}`, ...(limits.length ? limits : [`The plan has at most ${DINNER_GROUPS} dinners a night${minParty > 1 ? `, and every group needs at least ${minParty} people, or everyone there on days with fewer` : ''}.`])].join('\n'),
+        detail: [`Left out: ${musts.map(r => byId.get(r).name).join(', ')}`, ...(limits.length ? limits : [`The plan has at most ${DINNER_GROUPS} dinners a night${minParty > 1 || minAdults ? `, and every group needs ${groupNeeds({ minParty, minAdults })}` : ''}.`])].join('\n'),
       });
     }
     const wants = missed(WANT);

@@ -19,13 +19,13 @@ docker compose up -d --build
 ```
 
 In Komodo, make a Stack from this Git repo (branch `main`, file `compose.yaml`) and, if you
-want a party code, put `PARTY_CODE` in its environment. `MIN_PARTY` goes there too. Set `PORT` there if 3000 is taken. Deploy again to update.
+want a party code, put `PARTY_CODE` in its environment. `MIN_PARTY` and `MIN_ADULTS` go there too. Set `PORT` there if 3000 is taken. Deploy again to update.
 
 Phones on the same Wi-Fi can use `http://<computer's address>:3000`. For family elsewhere, host it
 somewhere with a persistent disk, or put it behind a tunnel, and use HTTPS: over plain HTTP the
 party code and PINs travel unprotected.
 
-Settings: `PORT` (3000), `MIN_PARTY` (4; the fewest people in a group, 1 for no minimum), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (optional;
+Settings: `PORT` (3000), `MIN_PARTY` (4; the fewest people in a group, 1 for no minimum), `MIN_ADULTS` (2; the fewest adults in a group, 0 for no minimum), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (optional;
 without it anyone with the address can see names and dates, join, and vote).
 
 The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want
@@ -58,12 +58,13 @@ docker start disney-dining
   they like best, even if that's a No, but never a Heck no. Someone with no preference goes with their
   family. If the only choices are a Heck no or somewhere they've been, they have no group that night,
   and the plan says so.
-- Every group, breakfast or dinner, has at least `MIN_PARTY` people. People with no preference make up
-  the numbers where they're needed. On days with fewer people than that, the group is everyone there.
+- Every group, breakfast or dinner, has at least `MIN_PARTY` people, and `MIN_ADULTS` of them are
+  adults (10 and up, as on the dining plans). People with no preference make up
+  the numbers where they're needed. On days with fewer people or adults than that, whoever is there is enough.
 - Breakfast has no limit on groups, and only people who asked for it are included.
 - Must picks come first: the plan fits as many as it can, then goes for the most points. This is a
-  search, not a proof. Checked against every possible plan for 1,000 small random parties with a minimum
-  size, it missed a possible Must in 7 and fell short on points in another 27. With no minimum it never
+  search, not a proof. Checked against every possible plan for 1,000 small random parties with minimum
+  sizes, it missed a possible Must in 10 and fell short on points in another 22. With no minimum it never
   missed a Must.
 - One sit-down per meal per person, up to the daily limit, and no restaurant twice. Lunch isn't planned.
 - **Red** alerts: a must-do that didn't fit. **Yellow**: people who want the same place but can't

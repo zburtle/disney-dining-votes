@@ -135,21 +135,39 @@ test('people with no preference make up the numbers for a second dinner', () => 
   assert.deepEqual(sittings.map(s => [s.restaurantId, s.people.length]).sort(), [['r', 4], ['s', 4]]);
 });
 
+test('every group has enough adults, and adults with no preference make up the numbers', () => {
+  const kid = id => ({ ...person(id, '2027-03-01'), age: 'kid' });
+  const party = {
+    people: [...['a', 'b', 'c', 'd'].map(id => person(id, '2027-03-01')), ...['k', 'l', 'm', 'n'].map(kid)],
+    restaurants: [place('r', 'dinner'), place('s', 'dinner'), place('early', 'breakfast')],
+    votes: { a: { r: MUST }, b: { r: MUST }, k: { s: MUST, early: MUST }, l: { s: MUST, early: MUST }, m: { early: MUST }, n: { early: MUST } },
+    minParty: 4,
+  };
+  const { sittings } = buildSchedule({ ...party, minAdults: 2 });
+  assert.deepEqual(sittings.map(s => s.restaurantId).sort(), ['r', 's'], 'no breakfast for kids alone');
+  assert.deepEqual(sittings.find(s => s.restaurantId === 's').people.sort(), ['c', 'd', 'k', 'l']);
+  // With one adult there, that's enough.
+  const few = buildSchedule({ ...party, people: party.people.filter(p => !['b', 'c', 'd'].includes(p.id)), votes: { ...party.votes, a: { early: WANT } }, minAdults: 2 });
+  assert.ok(few.sittings.length && few.sittings.every(s => s.people.includes('a')));
+});
+
 test('random parties: no group is ever below the minimum', () => {
   let seed = 5;
   const random = n => (seed = (seed * 48271) % 2147483647) % n;
   for (let round = 0; round < 150; round++) {
-    const minParty = 2 + random(4);
+    const minParty = 1 + random(5), minAdults = random(4);
     const restaurants = Array.from({ length: 2 + random(6) }, (_, i) => place(`r${i}`, ...[['dinner'], ['breakfast'], MEALS][random(3)]));
     const people = Array.from({ length: 2 + random(12) }, (_, i) => {
       const first = 1 + random(4);
-      return { ...person(`p${i}`, `2027-03-0${first}`, `2027-03-0${first + random(4)}`), family: `f${random(4)}` };
+      return { ...person(`p${i}`, `2027-03-0${first}`, `2027-03-0${first + random(4)}`), family: `f${random(4)}`, age: ['adult', 'adult', 'kid', 'under3'][random(4)] };
     });
     const votes = Object.fromEntries(people.map(p => [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, WANT, MUST, NO, HECK_NO][random(6)]]))]));
-    const { sittings } = buildSchedule({ people, restaurants, votes, minParty });
+    const { sittings } = buildSchedule({ people, restaurants, votes, minParty, minAdults });
     for (const s of sittings) {
       const there = people.filter(p => p.start <= s.date && s.date <= p.end).length;
       assert.ok(s.people.length >= Math.min(minParty, there), `round ${round}: group of ${s.people.length}, minimum ${minParty}`);
+      const adults = people.filter(p => p.age === 'adult' && p.start <= s.date && s.date <= p.end).map(p => p.id);
+      assert.ok(s.people.filter(id => adults.includes(id)).length >= Math.min(minAdults, adults.length), `round ${round}: too few adults`);
       assert.ok(s.people.every(id => votes[id][s.restaurantId] !== HECK_NO));
     }
     for (const p of people) {
