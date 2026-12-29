@@ -59,15 +59,9 @@ docker start disney-dining
 
 ## Dining credits
 
-Each person can pick their Disney dining plan under **Me**. Once anyone has, cards show what each
-place costs and the **Plan** tab adds up each person's credits against what their nights give them
-(nights are the last day minus the first).
-
-| Plan | Table-service a night | Quick-service a night |
-| --- | --- | --- |
-| Quick-Service | 0 | 2 |
-| Table-Service ("Disney Dining Plan" in 2026) | 1 | 1 |
-| Deluxe Table-Service (new for 2027) | 2 | 1 |
+Each person can enter how many table-service credits they have for the whole trip under **Me**.
+Once anyone has, cards show what each place costs and the **Plan** tab adds up what each person would
+use. Leave it blank for anyone not on a dining plan. Quick-service credits aren't tracked.
 
 Going over is flagged, but it doesn't change the plan: people can always pay for a meal. Costs are in
 `credits.js`, taken from Disney's restaurant pages in December 2026. Only the breakfasts and dinners

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import seed from './restaurants.js';
 import { MEALS, WANT, MUST, tripDays } from './public/scheduler.js';
-import { PLANS, COSTS } from './public/credits.js';
+import { COSTS } from './public/credits.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const files = {
@@ -37,6 +37,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
     }
   };
   dropUnservedMeals();
+  for (const p of data.people) delete p.plan; // replaced by each person's own credit count
   data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });
 
@@ -81,9 +82,11 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (data.people.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
       fail(409, `"${name}" is already on the list. Pick them under "Who are you?"`);
     }
-    if (body.plan && !Object.hasOwn(PLANS, body.plan)) fail(400, 'No such dining plan.');
-    // A page opened before plans existed doesn't send one; leave what's saved alone.
-    return { id, name, start, end, ...(body.plan === undefined ? {} : { plan: body.plan }) };
+    // An older page doesn't send credits; leave what's saved alone. Null means not on a dining plan.
+    const { credits } = body;
+    if (credits === undefined) return { id, name, start, end };
+    if (credits !== null && !(Number.isInteger(credits) && credits >= 0 && credits <= 99)) fail(400, 'Dining credits must be a whole number up to 99.');
+    return { id, name, start, end, credits: credits || undefined };
   };
   const place = (body, id) => {
     const name = text(body.name, 'Name', 60);

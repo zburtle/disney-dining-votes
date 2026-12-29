@@ -65,6 +65,7 @@ test('join, vote, persist, and reject bad input', async t => {
   saved.meals[joined.added]['the-plaza-restaurant'] = ['breakfast'];
   saved.custom.push({ id: 'c1', name: 'Lunch spot', area: 'x', meals: ['lunch'] }, { id: 'c2', name: 'Both', area: 'x', meals: ['lunch', 'dinner'] });
   saved.maxPerDay = 3;
+  saved.people[0].plan = 'table';
   await writeFile(dataFile, JSON.stringify(saved));
   ({ app, call } = await start());
   const [, state] = await call('GET', 'state');
@@ -74,6 +75,7 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.equal(state.meals[joined.added]['the-plaza-restaurant'], undefined);
   assert.deepEqual(state.custom.map(r => [r.id, r.meals]), [['c2', ['dinner']]]);
   assert.equal(state.maxPerDay, 2);
+  assert.equal('plan' in state.people[0], false);
   assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));
 
   // Signed-in phones survive a restart, the PIN still works, and guessing is cut off.
@@ -177,7 +179,7 @@ test('only the person who added a place can edit or delete it', async t => {
   assert.equal((await call('DELETE', `restaurants/${id}`, undefined, bo.token))[0], 404);
 });
 
-test('dining plans and added costs are checked and saved', async t => {
+test('dining credits and added costs are checked and saved', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dining-'));
   const app = await createApp({ dataFile: join(dir, 'party.json') });
   await new Promise(done => app.listen(0, done));
@@ -190,13 +192,14 @@ test('dining plans and added costs are checked and saved', async t => {
     return [res.status, await res.json()];
   };
   const trip = { name: 'Sam', start: '2027-03-01', end: '2027-03-05' };
-  for (const plan of ['gold', 'toString', 1]) assert.equal((await call('POST', 'people', { ...trip, plan }))[0], 400);
-  const [, { added }] = await call('POST', 'people', { ...trip, plan: 'table' });
+  for (const credits of [-1, 1.5, 100, '5', 'x', true]) assert.equal((await call('POST', 'people', { ...trip, credits }))[0], 400, String(credits));
+  const [, { added }] = await call('POST', 'people', { ...trip, credits: 5 });
   ({ token } = (await call('POST', 'pin', { personId: added, pin: '1234', create: true }))[1]);
-  const save = async body => (await call('PUT', `people/${added}`, { ...trip, ...body }))[1].people[0].plan;
-  assert.equal(await save({}), 'table', 'an older page does not wipe the plan');
-  assert.equal(await save({ plan: 'deluxe' }), 'deluxe');
-  assert.equal(await save({ plan: '' }), '');
+  const save = async body => (await call('PUT', `people/${added}`, { ...trip, ...body }))[1].people[0].credits;
+  assert.equal(await save({}), 5, 'an older page does not wipe the credits');
+  assert.equal(await save({ credits: 8 }), 8);
+  assert.equal(await save({ credits: null }), undefined);
+  assert.equal(await save({ credits: 0 }), undefined);
 
   const spot = { name: 'Spot', area: 'x', meals: ['breakfast', 'dinner'] };
   assert.equal((await call('POST', 'restaurants', { ...spot, credits: 3 }))[0], 400);

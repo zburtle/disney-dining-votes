@@ -44,13 +44,8 @@
             <label>First day <input name="start" type="date" required></label>
             <label>Last day <input name="end" type="date" required></label>
           </div>
-          <label>Dining plan
-            <select name="plan">
-              <option value="">None</option>
-              <option value="quick">Quick-Service</option>
-              <option value="table">Table-Service</option>
-              <option value="deluxe">Deluxe Table-Service</option>
-            </select>
+          <label>Table-service dining credits (optional)
+            <input name="credits" type="number" inputmode="numeric" min="0" max="99" step="1" autocomplete="off" placeholder="Total for your trip">
           </label>
           <button class="primary" id="form-submit">Join</button>
           <button type="button" id="cancel-edit" hidden>Add someone else</button>

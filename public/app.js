@@ -130,8 +130,8 @@ const placeOf = r => r.resort || r.area;
 const heading = (r, details) => el('div', { className: 'heading' },
   el('div', {}, el('strong', {}, r.name), el('small', {}, details)),
   r.menu ? el('a', { href: r.menu, target: '_blank', rel: 'noopener noreferrer', className: 'menu', ariaLabel: `Menu for ${r.name}, opens in a new tab` }, 'Menu') : null);
-// Credit costs are only worth showing once someone is on a dining plan.
-const cost = (r, meals) => (state.people.some(p => p.plan) ? creditText(r, meals) : '');
+// Credit costs are only worth showing once someone has dining credits.
+const cost = (r, meals) => (state.people.some(p => p.credits) ? creditText(r, meals) : '');
 const join = (...parts) => parts.filter(Boolean).join('\u00a0· ');
 const current = () => state?.people.find(p => p.id === me);
 
@@ -175,7 +175,7 @@ function startEditing() {
   const person = current();
   editing = true;
   const form = $('#person-form');
-  for (const key of ['name', 'start', 'end', 'plan']) form.elements[key].value = person[key] || '';
+  for (const key of ['name', 'start', 'end', 'credits']) form.elements[key].value = person[key] || '';
   renderJoin();
 }
 
@@ -298,18 +298,15 @@ function renderPlan() {
 
 function renderCredits(onlyMine) {
   const rows = creditUse(state, schedule.sittings).filter(u => !onlyMine || u.person.id === me);
-  const isOver = u => u.over.table + u.over.quick > 0;
-  const over = rows.filter(isOver).length;
+  const over = rows.filter(u => u.over).length;
   $('#credits').hidden = !rows.length;
   $('#credits summary').textContent = `Dining credits${over ? ` (${over} over)` : ''}`;
-  const tally = (u, kind) => `${u.used[kind]} of ${u.total[kind]} ${kind} credits`;
-  $('#credits-list').replaceChildren(...rows.sort((a, b) => isOver(b) - isOver(a)).map(u => el('div', { className: 'credit' },
+  const list = (label, names) => (names.length ? el('small', {}, `${label}: ${names.join(', ')}`) : null);
+  $('#credits-list').replaceChildren(...rows.sort((a, b) => b.over - a.over).map(u => el('div', { className: 'credit' },
     el('div', { className: 'credit-top' }, el('strong', {}, u.person.name),
-      el('span', { className: isOver(u) ? 'danger' : '' }, join(u.plan.table && tally(u, 'table'), (u.used.quick || !u.plan.table) && tally(u, 'quick')))),
-    el('small', {}, `${u.plan.name} plan, ${u.nights === 1 ? '1 night' : `${u.nights} nights`}`),
-    isOver(u) ? el('small', { className: 'danger' }, `${u.over.table + u.over.quick} over: pay for a meal or drop one`) : null,
-    u.notCovered.length ? el('small', {}, `Pay separately: ${u.notCovered.join(', ')}`) : null,
-    u.unknown.length ? el('small', {}, `Not counted: ${u.unknown.join(', ')}`) : null)));
+      el('span', { className: u.over ? 'danger' : '' }, `${u.used} of ${u.person.credits} credits`)),
+    u.over ? el('small', { className: 'danger' }, `${u.over} over: pay for a meal or drop one`) : null,
+    list('Pay separately', u.notCovered), list('Uses quick-service credits', u.quick), list('Not counted', u.unknown))));
 }
 
 function group(sittings) {
@@ -341,6 +338,7 @@ $('#person-form').elements.start.onchange = event => {
 $('#person-form').onsubmit = async event => {
   event.preventDefault();
   const body = Object.fromEntries(new FormData(event.target));
+  body.credits = body.credits === '' ? null : Number(body.credits);
   const wasEditing = editing;
   const result = await change(wasEditing ? 'PUT' : 'POST', wasEditing ? `people/${me}` : 'people', body);
   if (!result) return;

@@ -25,24 +25,15 @@ test('costs read naturally', () => {
   assert.equal(creditText(find('epcot-around-the-world')), '');
 });
 
-test('credits come from nights, not days, and overspending shows', () => {
-  const who = (id, plan, end = '2027-03-03') => ({ id, name: id, plan, start: '2027-03-01', end });
-  const people = [who('table', 'table'), who('deluxe', 'deluxe'), who('quick', 'quick'), who('none', ''), who('day', 'table', '2027-03-01')];
+test('credits used are counted against what each person entered', () => {
+  const people = [{ id: 'few', credits: 2 }, { id: 'exact', credits: 3 }, { id: 'none' }];
   const eat = (restaurantId, meal) => ({ restaurantId, meal, people: people.map(p => p.id) });
   const uses = creditUse({ people, restaurants }, [
     eat('topolino-s-terrace-riviera', 'breakfast'), eat('jaleo', 'dinner'), eat('space-220', 'dinner'),
     eat('satu-li-canteen', 'dinner'), eat('epcot-around-the-world', 'dinner'),
   ]);
-  const row = id => uses.find(u => u.person.id === id);
-  assert.equal(row('none'), undefined);
-  assert.deepEqual(row('table').total, { table: 2, quick: 2 });
-  assert.deepEqual(row('table').used, { table: 3, quick: 1 });
-  assert.deepEqual(row('table').over, { table: 1, quick: 0 });
-  assert.deepEqual(row('table').notCovered, ['Space 220']);
-  assert.deepEqual(row('table').unknown, ['Epcot Around The World']);
-  assert.deepEqual(row('deluxe').total, { table: 4, quick: 2 });
-  assert.deepEqual(row('deluxe').over, { table: 0, quick: 0 });
-  assert.deepEqual(row('quick').used, { table: 0, quick: 1 });
-  assert.equal(row('quick').notCovered.length, 3);
-  assert.deepEqual(row('day').total, { table: 0, quick: 0 });
+  assert.deepEqual(uses.map(u => [u.person.id, u.used, u.over]), [['few', 3, 1], ['exact', 3, 0]]);
+  assert.deepEqual(uses[0].notCovered, ['Space 220']);
+  assert.deepEqual(uses[0].quick, ["Satu'li Canteen"]);
+  assert.deepEqual(uses[0].unknown, ['Epcot Around The World']);
 });
