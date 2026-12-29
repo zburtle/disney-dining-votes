@@ -10,7 +10,7 @@ services:
       - "${PORT:-3000}:3000"
     environment:
       PARTY_CODE: ${PARTY_CODE:-} # optional; empty lets in anyone with the address
-      MIN_PARTY: ${MIN_PARTY:-4} # fewest people in any group the plan makes
+      MIN_PARTY: ${MIN_PARTY:-4} # fewest people in a group, or everyone there on days with fewer
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/"]
       interval: 30s

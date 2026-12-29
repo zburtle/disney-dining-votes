@@ -103,15 +103,25 @@ test('nobody is put in a breakfast they did not ask for', () => {
 
 test('a group below the minimum size is not planned, and the alert says why', () => {
   const party = {
-    people: ['a', 'b', 'c'].map(id => person(id, '2027-03-01')),
+    people: ['a', 'b', 'c', 'd'].map(id => person(id, '2027-03-01')),
     restaurants: [place('r', 'dinner'), place('early', 'breakfast')],
-    votes: { a: { r: MUST, early: WANT }, b: { early: WANT } },
+    votes: { a: { r: MUST, early: WANT }, b: { early: WANT }, d: { r: HECK_NO } },
   };
   assert.deepEqual(buildSchedule({ ...party, minParty: 3 }).sittings.map(s => [s.restaurantId, s.people.length]), [['r', 3]]);
   const { sittings, alerts } = buildSchedule({ ...party, minParty: 4 });
   assert.deepEqual(sittings, []);
   assert.match(alerts[0].detail, /at least 4 people/);
-  assert.ok(alerts.some(a => a.title === 'Too few people for a group of 4'));
+});
+
+test('on days with fewer people than the minimum, everyone there makes a group', () => {
+  const { sittings } = buildSchedule({
+    people: [person('a', '2027-03-01', '2027-03-02'), person('b', '2027-03-01', '2027-03-02'), ...['c', 'd', 'e'].map(id => person(id, '2027-03-02'))],
+    restaurants: [place('early', 'breakfast'), place('r', 'dinner'), place('s', 'dinner'), place('late', 'breakfast')],
+    votes: { a: { early: MUST, r: MUST, late: WANT }, b: { early: WANT }, c: { s: MUST } },
+    minParty: 4,
+  });
+  // Just a and b on the 1st: both want "early", only a wants "late".
+  assert.deepEqual(sittings.map(s => [s.date.slice(-1), s.restaurantId, s.people.length]), [['1', 'early', 2], ['1', 'r', 2], ['2', 's', 5]]);
 });
 
 test('people with no preference make up the numbers for a second dinner', () => {
@@ -138,7 +148,8 @@ test('random parties: no group is ever below the minimum', () => {
     const votes = Object.fromEntries(people.map(p => [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, WANT, MUST, NO, HECK_NO][random(6)]]))]));
     const { sittings } = buildSchedule({ people, restaurants, votes, minParty });
     for (const s of sittings) {
-      assert.ok(s.people.length >= minParty, `round ${round}: group of ${s.people.length}, minimum ${minParty}`);
+      const there = people.filter(p => p.start <= s.date && s.date <= p.end).length;
+      assert.ok(s.people.length >= Math.min(minParty, there), `round ${round}: group of ${s.people.length}, minimum ${minParty}`);
       assert.ok(s.people.every(id => votes[id][s.restaurantId] !== HECK_NO));
     }
     for (const p of people) {
