@@ -62,7 +62,7 @@ docker start disney-dining
 
 People can be put in a family under **Me**, with an age group: adult (10+), kid (3–9) or under 3, the
 groups Disney uses. A family shares two pools of table-service credits for the whole trip, one for
-adults and one for kids. Anyone in the family can enter them. Once a family has credits, cards show
+adults and one for kids. Anyone in the family can enter them, and adults get a button for adding kids. Once a family has credits, cards show
 what each place costs and the **Plan** tab adds up what each family would use. Someone on their own
 can be a family of one. Under 3s use no credits, and quick-service credits aren't tracked.
 

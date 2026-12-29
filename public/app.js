@@ -198,7 +198,7 @@ function renderJoin() {
   renderFamilies();
   const person = current();
   $('#form-title').textContent = editing ? `${me === self ? 'Your' : `${person.name}'s`} name and dates` : 'Add a person';
-  $('#form-submit').textContent = editing ? 'Save' : 'Join';
+  $('#form-submit').textContent = editing ? 'Save' : adding ? 'Add' : 'Join';
   $('#cancel-edit').hidden = !editing;
   $('#remove').hidden = !editing;
   $('#remove').textContent = `Remove ${me === self ? 'me' : person?.name} from the trip`;
@@ -223,6 +223,7 @@ function renderFamilies() {
   const family = state.families.find(f => f.id === current()?.family);
   form.hidden = !family || adding;
   if (!family) { form.dataset.saved = ''; return; }
+  $('#add-kid').hidden = (state.people.find(p => p.id === self).age || 'adult') !== 'adult';
   const ages = { kid: ' (kid)', under3: ' (under 3)' };
   $('#family-members').textContent = membersOf(family).map(p => p.name + (ages[p.age] || '')).join(', ');
   if (form.dataset.saved !== JSON.stringify(family)) {
@@ -235,6 +236,16 @@ function showNewFamily() {
   const { family, newFamily } = $('#person-form').elements;
   $('#new-family').hidden = family.value !== 'new';
   newFamily.required = family.value === 'new';
+}
+
+function startAdding(filled) {
+  const form = $('#person-form');
+  form.reset();
+  editing = false;
+  adding = true;
+  for (const [key, value] of Object.entries(filled)) form.elements[key].value = value;
+  render();
+  scrollTo(0, 0);
 }
 
 function startEditing() {
@@ -494,12 +505,12 @@ $('#pin form').onsubmit = async event => {
 };
 
 $('#cancel-edit').onclick = () => {
-  $('#person-form').reset();
-  editing = false;
-  adding = true;
-  $('#person-form').elements.family.value = current().family || ''; // the next person is often in the same one
-  render();
-  scrollTo(0, 0);
+  startAdding({ family: current().family || '' }); // the next person is often in the same one
+};
+$('#add-kid').onclick = () => {
+  const { family, start, end } = state.people.find(p => p.id === self);
+  startAdding({ family, start, end, age: 'kid' });
+  $('#person-form').elements.name.focus();
 };
 
 $('#remove').onclick = async () => {
