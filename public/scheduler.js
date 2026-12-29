@@ -54,7 +54,7 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
   const totals = new Map(); // restaurant id -> points
   for (const person of people) {
     for (const [rid, value] of Object.entries(votes[person.id] || {})) {
-      if (!byId.has(rid) || !value) continue;
+      if (!byId.has(rid) || byId.get(rid).fillsIn || !value) continue;
       totals.set(rid, (totals.get(rid) || 0) + points(value));
       if (value < 0) continue;
       if (!wanted.has(rid)) wanted.set(rid, []);
@@ -66,7 +66,9 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
     score(b) - score(a) || byId.get(a).meals.length - byId.get(b).meals.length || byId.get(a).name.localeCompare(byId.get(b).name));
 
   const sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults });
-  for (const rid of ranked) if (byId.get(rid).repeat) goAgain({ rid, sittings, people, votes, wanted, byId, maxPerDay, minParty, minAdults });
+  // Before anyone has picked anything, there's no plan to have gaps in.
+  const filler = restaurants.find(r => r.fillsIn);
+  if (filler && wanted.size) fillIn({ rid: filler.id, sittings, people, maxPerDay, minParty, minAdults });
   sittings.sort((a, b) => a.date.localeCompare(b.date) || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || b.people.length - a.people.length || a.restaurantId.localeCompare(b.restaurantId));
   return { sittings, alerts: findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, minParty, minAdults }), ranked, score };
 }
@@ -366,25 +368,18 @@ function isEnough(group, there, { minParty, minAdults }) {
     && group.filter(isAdult).length >= Math.min(minAdults, there.filter(isAdult).length);
 }
 
-// A place marked "repeat" can be visited on any number of days. Once everything else is settled, it
-// fills the meals still open: breakfast for those who asked for it, dinner for everyone without one.
-function goAgain({ rid, sittings, people, votes, wanted, byId, maxPerDay, minParty, minAdults }) {
-  const fans = wanted.get(rid) || [];
-  const dates = [...new Set(people.flatMap(p => tripDays(p.start, p.end)))].sort();
-  for (const date of dates) {
-    for (const meal of ['dinner', 'breakfast'].filter(m => byId.get(rid).meals.includes(m))) {
-      const there = people.filter(p => isThere(p, date));
-      const today = sittings.filter(s => s.date === date);
-      const wants = p => fans.some(v => v.person === p && v.meals.includes(meal));
-      const open = there.filter(p => {
-        const mine = today.filter(s => s.people.includes(p.id));
-        return mine.length < maxPerDay && !mine.some(s => s.meal === meal) && votes[p.id]?.[rid] !== HECK_NO && (meal === 'dinner' || wants(p));
-      });
-      const table = today.find(s => s.meal === meal && s.restaurantId === rid);
-      if (table) { table.people.push(...open.map(p => p.id)); continue; }
-      if (meal === 'dinner' && today.filter(s => s.meal === 'dinner').length >= DINNER_GROUPS) continue;
-      if (open.some(wants) && isEnough(open, there, { minParty, minAdults })) sittings.push({ date, meal, restaurantId: rid, people: open.map(p => p.id) });
-    }
+// A place marked "fillsIn" isn't voted on. Once everything else is settled, it takes whoever still
+// has no dinner on a night, as often as needed.
+function fillIn({ rid, sittings, people, maxPerDay, minParty, minAdults }) {
+  for (const date of [...new Set(people.flatMap(p => tripDays(p.start, p.end)))].sort()) {
+    const there = people.filter(p => isThere(p, date));
+    const today = sittings.filter(s => s.date === date);
+    const free = there.filter(p => {
+      const mine = today.filter(s => s.people.includes(p.id));
+      return mine.length < maxPerDay && !mine.some(s => s.meal === 'dinner');
+    });
+    if (!free.length || today.filter(s => s.meal === 'dinner').length >= DINNER_GROUPS || !isEnough(free, there, { minParty, minAdults })) continue;
+    sittings.push({ date, meal: 'dinner', restaurantId: rid, people: free.map(p => p.id) });
   }
 }
 
@@ -454,7 +449,7 @@ function findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, 
 
   for (const rid of ranked) {
     const fans = (wanted.get(rid) || []).map(v => v.person);
-    if (fans.length < 2 || byId.get(rid).repeat) continue;
+    if (fans.length < 2) continue;
     // Merge overlapping trips into waves that could never share a table.
     const waves = [];
     for (const p of [...fans].sort((a, b) => a.start.localeCompare(b.start))) {

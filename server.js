@@ -60,6 +60,9 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
     }
   };
   dropUnservedMeals();
+  for (const { id } of seed.filter(r => r.fillsIn)) {
+    for (const mine of [...Object.values(data.votes), ...Object.values(data.meals)]) delete mine[id];
+  }
   const migrated = moveIntoFamilies(data);
   data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });
@@ -237,6 +240,7 @@ export async function createApp({ dataFile, partyCode = '', minParty = 4, minAdu
     } else if (method === 'PUT' && kind === 'votes') {
       authorize(body.personId, token);
       const restaurant = state().restaurants.find(r => r.id === body.restaurantId) || fail(404, 'No such restaurant.');
+      if (restaurant.fillsIn) fail(400, `${restaurant.name} isn't voted on. The plan uses it on free nights.`);
       if (![0, WANT, MUST, NO, HECK_NO].includes(body.value)) fail(400, 'Bad vote.');
       // Which meals they'd go for; none picked means any.
       const picked = body.meals ?? [];

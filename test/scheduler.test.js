@@ -137,20 +137,21 @@ test('a breakfast must-do with too few voters says so, and does not talk about d
   assert.doesNotMatch(alerts[0].detail, /dinner/);
 });
 
-test('a repeat place fills open meals, without taking anyone from another dinner', () => {
-  const cafe = { ...place('cafe', 'breakfast', 'dinner'), repeat: true };
-  const { sittings, alerts } = buildSchedule({
-    people: ['a', 'b', 'c', 'd', 'e'].map(id => person(id, '2027-03-01', '2027-03-03')),
-    restaurants: [cafe, place('r', 'dinner')],
-    votes: { a: { cafe: WANT, r: MUST }, b: { cafe: WANT }, e: { cafe: HECK_NO } },
-    meals: { a: { cafe: ['dinner'] } },
+test('the fill-in place takes nights with no dinner, and votes for it are ignored', () => {
+  const party = {
+    people: ['a', 'b', 'c', 'd'].map(id => person(id, '2027-03-01', '2027-03-03')),
+    restaurants: [{ ...place('cafe', 'dinner'), fillsIn: true }, place('r', 'dinner')],
+    votes: { a: { r: MUST, cafe: MUST }, b: { cafe: HECK_NO } },
     minParty: 4,
-  });
-  const dinners = sittings.filter(s => s.meal === 'dinner');
-  assert.deepEqual(dinners.map(s => s.restaurantId).sort(), ['cafe', 'cafe', 'r']);
-  assert.ok(dinners.every(s => s.people.length === (s.restaurantId === 'r' ? 5 : 4)));
-  assert.equal(sittings.length, 3, 'one person is not enough for breakfast');
-  assert.deepEqual(alerts.filter(a => /cafe/.test(a.title)), []);
+  };
+  const { sittings, ranked } = buildSchedule(party);
+  assert.deepEqual(sittings.map(s => s.restaurantId).sort(), ['cafe', 'cafe', 'r']);
+  assert.ok(sittings.every(s => s.people.length === 4));
+  assert.deepEqual(ranked, ['r']);
+  assert.deepEqual(buildSchedule({ ...party, votes: {} }).sittings, [], 'no plan before anyone votes');
+  // Someone who can't join the only dinner isn't sent off alone.
+  const alone = buildSchedule({ ...party, votes: { ...party.votes, d: { r: HECK_NO } }, people: [...party.people, person('e', '2027-03-01', '2027-03-03')] });
+  assert.ok(alone.sittings.every(s => s.people.length >= 4));
 });
 
 test('people with no preference make up the numbers for a second dinner', () => {

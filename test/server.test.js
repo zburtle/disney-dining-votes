@@ -271,3 +271,13 @@ test('groups are at least 4 people and 2 adults unless set, and a bad number sto
   await assert.rejects(createApp({ dataFile, minParty: 'four' }), /MIN_PARTY/);
   await assert.rejects(createApp({ dataFile, minAdults: -1 }), /MIN_ADULTS/);
 });
+
+test('nobody votes on the fill-in place, and older votes for it are dropped', async t => {
+  const { call } = await start(t, {
+    people: [{ id: 'sam', name: 'Sam', ...trip }], votes: { sam: { 'resort-cafeteria': 3, 'space-220': 1 } }, meals: { sam: { 'resort-cafeteria': ['dinner'] } },
+  });
+  const [, state] = await call('GET', 'state');
+  assert.deepEqual([state.votes.sam, state.meals.sam], [{ 'space-220': 1 }, {}]);
+  const bo = await found(call, 'Bo', 'Jones');
+  assert.equal((await call('PUT', 'votes', { personId: bo.id, restaurantId: 'resort-cafeteria', value: 1 }, bo.token))[0], 400);
+});

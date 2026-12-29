@@ -62,7 +62,7 @@ Resorts|Yachtsman Steakhouse (Yacht Club)|D
 Resorts|Cape May Cafe (Beach Club)|BD
 Resorts|Trail's End (Fort Wilderness)|BLD
 Resorts|Hoop-Dee-Doo Musical Revue|D|Fort Wilderness
-Resorts|Resort Cafeteria|BLD|Any resort
+Resorts|Resort Cafeteria|D|Any resort
 Disney Springs|The BOATHOUSE|LD
 Disney Springs|Chef Art Smith's Homecomin'|LD
 Disney Springs|The Edison|LD
@@ -77,8 +77,8 @@ BoardWalk|Flying Fish|D
 BoardWalk|Trattoria al Forno|BD
 `;
 
-// Places the plan may use on more than one day.
-const repeats = ['resort-cafeteria'];
+// Nobody votes on this one: the plan uses it on nights with no dinner.
+const filler = 'resort-cafeteria';
 
 const meals = { B: 'breakfast', L: 'lunch', D: 'dinner' };
 
@@ -87,5 +87,5 @@ export default list.trim().split('\n').map(line => {
   const [, name, resort = listedResort] = fullName.match(/^(.*?)(?: \((.*)\))?$/);
   const id = fullName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const served = [...codes].map(c => meals[c]).filter(m => MEALS.includes(m));
-  return { id, name, area, resort, menu: menuFor(id), repeat: repeats.includes(id) || undefined, credits: creditsFor(id, served), meals: served };
+  return { id, name, area, resort, menu: menuFor(id), fillsIn: id === filler || undefined, credits: creditsFor(id, served), meals: served };
 });

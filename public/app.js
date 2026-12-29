@@ -371,7 +371,8 @@ function renderVote() {
   }
   $('#proxy').value = me;
 
-  const areas = ['All', 'My picks', ...new Set(state.restaurants.map(r => r.area))];
+  const votable = state.restaurants.filter(r => !r.fillsIn);
+  const areas = ['All', 'My picks', ...new Set(votable.map(r => r.area))];
   if (!areas.includes(area)) area = 'All'; // its last place was moved or deleted
   $('#areas').replaceChildren(...areas.map(a => el('button', {
     className: a === area ? 'chip on' : 'chip',
@@ -385,10 +386,10 @@ function renderVote() {
   const names = new Map(state.people.map(p => [p.id, p.name]));
   const fans = rid => Object.entries(state.votes).filter(([, v]) => v[rid]);
   const total = rid => fans(rid).reduce((n, [, v]) => n + points(v[rid]), 0);
-  if (order?.length !== state.restaurants.length) {
-    order = [...state.restaurants].sort((a, b) => total(b.id) - total(a.id) || a.name.localeCompare(b.name)).map(r => r.id);
+  if (order?.length !== votable.length) {
+    order = [...votable].sort((a, b) => total(b.id) - total(a.id) || a.name.localeCompare(b.name)).map(r => r.id);
   }
-  const rows = state.restaurants
+  const rows = votable
     .filter(r => `${r.name} ${placeOf(r)}`.toLowerCase().includes(search))
     .filter(r => area === 'All' || (area === 'My picks' ? mine[r.id] > 0 : r.area === area))
     .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
