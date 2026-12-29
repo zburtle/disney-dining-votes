@@ -78,6 +78,10 @@ button:disabled { opacity: 0.6; }
 
 /* Vote */
 .filters { position: sticky; top: 0; z-index: 1; margin: 0 calc(var(--pad) * -1); padding: 0.5rem var(--pad) 0; background: var(--bg); }
+.search-row { display: flex; gap: 0.5rem; }
+#search { flex: 1; }
+#proxy { flex: none; width: auto; max-width: 50%; text-overflow: ellipsis; }
+#proxy.on { border-color: var(--accent); background: var(--tint); color: var(--accent); font-weight: 600; }
 .chips { display: flex; gap: 0.5rem; margin: 0 calc(var(--pad) * -1); padding: 0.6rem var(--pad); overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; min-height: 2.5rem; border-radius: 1.4rem; }

@@ -8,10 +8,14 @@ const store = {
 };
 
 let state = null;
-let me = store.get('token') ? store.get('me') : '';
+// `self` is who signed in on this phone. `me` is whose votes it's changing: self, or someone in
+// their family.
+let self = store.get('token') ? store.get('self') || store.get('me') : '';
+let me = self && store.get('me');
 let view = 'join';
 let area = 'All';
 let editing = false;
+let adding = false; // filling in the form for someone new while signed in
 let seen = '';
 let schedule = null;
 let opened = ''; // restaurant whose meal buttons should animate in
@@ -56,7 +60,11 @@ async function change(method, path, body) {
     show('');
     return result;
   } catch (error) {
-    if (error.status === 403) { signOut(); view = 'join'; render(); }
+    if (error.status === 403) {
+      if (me !== self) actAs(self); else signOut();
+      view = 'join';
+      render();
+    }
     show(error.message);
     return null;
   }
@@ -83,12 +91,26 @@ async function refresh() {
   }
 }
 
-function signOut() {
-  me = '';
+function actAs(id) {
+  me = id;
   editing = false;
-  store.set('me', '');
-  store.set('token', '');
+  adding = false;
+  order = null;
+  store.set('me', me);
+  store.set('self', self);
   $('#person-form').reset();
+}
+
+function signOut() {
+  self = '';
+  store.set('token', '');
+  actAs('');
+}
+
+// Yourself and your family need no PIN once you're signed in.
+function canActFor(person) {
+  const mine = state.people.find(p => p.id === self);
+  return Boolean(mine && person && (person.id === self || (mine.family && person.family === mine.family)));
 }
 
 // The first pick of a name chooses its PIN; every later pick asks for it.
@@ -120,7 +142,8 @@ function apply(result) {
   seen = snapshot;
   state = next;
   schedule = null;
-  if (!state.people.some(p => p.id === me)) { me = ''; editing = false; store.set('token', ''); }
+  if (self && !state.people.some(p => p.id === self)) signOut();
+  else if (me && !canActFor(current())) actAs(self);
   if (first && me) view = 'vote';
   render();
 }
@@ -158,21 +181,28 @@ function renderJoin() {
   $('#existing').hidden = !state.people.length;
   const button = p => el('button', {
     className: p.id === me ? 'person on' : 'person',
-    onclick: () => { if (p.id === me) { view = 'vote'; render(); } else askPin(p); },
+    onclick: () => {
+      if (!canActFor(p)) { askPin(p); return; }
+      actAs(p.id);
+      view = 'vote';
+      render();
+      scrollTo(0, 0);
+    },
   }, el('span', {}, p.name), el('small', {}, formatRange(p.start, p.end)));
   const alone = state.people.filter(p => !p.family);
   $('#people').replaceChildren(
     ...state.families.flatMap(f => [el('small', { className: 'group' }, f.name), ...membersOf(f).map(button)]),
     ...(alone.length && state.families.length ? [el('small', { className: 'group' }, 'No family')] : []), ...alone.map(button));
   $('#people-title').textContent = current() ? 'Switch person' : 'Who are you?';
-  $('#join').classList.toggle('editing', editing);
+  $('#join').classList.toggle('editing', editing || adding);
   renderFamilies();
   const person = current();
-  $('#form-title').textContent = editing ? 'Your name and dates' : 'Add a person';
+  $('#form-title').textContent = editing ? `${me === self ? 'Your' : `${person.name}'s`} name and dates` : 'Add a person';
   $('#form-submit').textContent = editing ? 'Save' : 'Join';
   $('#cancel-edit').hidden = !editing;
   $('#remove').hidden = !editing;
-  if (person && !editing && !$('#person-form').contains(document.activeElement) && !$('#person-form').name.value) {
+  $('#remove').textContent = `Remove ${me === self ? 'me' : person?.name} from the trip`;
+  if (person && !editing && !adding && !$('#person-form').contains(document.activeElement) && !$('#person-form').name.value) {
     startEditing();
   }
 }
@@ -191,7 +221,7 @@ function renderFamilies() {
 
   const form = $('#family-form');
   const family = state.families.find(f => f.id === current()?.family);
-  form.hidden = !family;
+  form.hidden = !family || adding;
   if (!family) { form.dataset.saved = ''; return; }
   const ages = { kid: ' (kid)', under3: ' (under 3)' };
   $('#family-members').textContent = membersOf(family).map(p => p.name + (ages[p.age] || '')).join(', ');
@@ -217,6 +247,16 @@ function startEditing() {
 }
 
 function renderVote() {
+  const mates = state.people.filter(canActFor).sort((a, b) => (b.id === self) - (a.id === self));
+  $('#proxy').hidden = mates.length < 2;
+  $('#proxy').classList.toggle('on', me !== self);
+  const options = JSON.stringify([self, ...mates.map(p => [p.id, p.name])]);
+  if ($('#proxy').dataset.options !== options) { // left alone otherwise, as it may be open
+    $('#proxy').replaceChildren(...mates.map(p => el('option', { value: p.id }, p.id === self ? `${p.name} (me)` : `For ${p.name}`)));
+    $('#proxy').dataset.options = options;
+  }
+  $('#proxy').value = me;
+
   const areas = ['All', 'My picks', ...new Set(state.restaurants.map(r => r.area))];
   if (!areas.includes(area)) area = 'All'; // its last place was moved or deleted
   $('#areas').replaceChildren(...areas.map(a => el('button', {
@@ -277,7 +317,7 @@ function renderVote() {
     el('div', {},
       el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')),
       mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null),
-    me && r.addedBy === me ? manage(r) : null)));
+    self && r.addedBy === self ? manage(r) : null)));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
 }
 
@@ -357,9 +397,15 @@ function group(sittings) {
 }
 
 for (const button of document.querySelectorAll('nav button')) {
-  button.onclick = () => { view = button.dataset.view; render(); scrollTo(0, 0); };
+  button.onclick = () => {
+    if (adding) actAs(me);
+    view = button.dataset.view;
+    render();
+    scrollTo(0, 0);
+  };
 }
-$('#who').onclick = () => { view = 'join'; render(); if (me) startEditing(); };
+$('#who').onclick = () => { adding = false; view = 'join'; render(); if (me) startEditing(); };
+$('#proxy').onchange = event => { actAs(event.target.value); render(); };
 $('#search').oninput = () => state && renderVote();
 $('#scope').onchange = () => renderPlan();
 $('#max').onchange = event => change('PUT', 'settings', { maxPerDay: Number(event.target.value) });
@@ -401,11 +447,18 @@ $('#person-form').onsubmit = async event => {
   const result = await change(wasEditing ? 'PUT' : 'POST', wasEditing ? `people/${me}` : 'people', body);
   if (!result) return;
   editing = false;
+  adding = false;
   event.target.reset();
   event.target.elements.end.min = '';
   document.activeElement.blur();
   render();
-  if (result.added) askPin(state.people.find(p => p.id === result.added));
+  const added = state.people.find(p => p.id === result.added);
+  if (!added) return;
+  if (!canActFor(added)) { askPin(added); return; }
+  actAs(added.id);
+  view = 'vote';
+  render();
+  scrollTo(0, 0);
 };
 
 $('#pin input').oninput = event => {
@@ -421,11 +474,9 @@ $('#pin form').onsubmit = async event => {
     version++;
     const result = await api('POST', 'pin', { personId: id, pin: $('#pin input').value, create: isNew });
     version++;
-    me = id;
-    store.set('me', me);
+    self = id;
     store.set('token', result.token);
-    editing = false;
-    $('#person-form').reset();
+    actAs(id);
     view = 'vote';
     show('');
     $('#pin').close();
@@ -443,16 +494,17 @@ $('#pin form').onsubmit = async event => {
 };
 
 $('#cancel-edit').onclick = () => {
-  const { family } = current(); // the next person is often in the same one
-  signOut();
-  seen = '';
+  $('#person-form').reset();
+  editing = false;
+  adding = true;
+  $('#person-form').elements.family.value = current().family || ''; // the next person is often in the same one
   render();
-  $('#person-form').elements.family.value = family || '';
+  scrollTo(0, 0);
 };
 
 $('#remove').onclick = async () => {
   if (!confirm(`Remove ${current().name} and their votes?`)) return;
-  if (await change('DELETE', `people/${me}`)) { $('#person-form').reset(); render(); }
+  await change('DELETE', `people/${me}`);
 };
 
 const placeFrom = form => ({

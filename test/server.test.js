@@ -214,6 +214,17 @@ test('families share credits, and only members change them', async t => {
   for (const adult of [-1, 1.5, 1000, '5', null]) assert.equal((await credits({ adult }))[0], 400, String(adult));
   assert.deepEqual((await credits())[1].families, [{ id: family, name: 'Smith', adult: 8, kid: 4 }]);
 
+  // Family members act for each other without a PIN; nobody outside the family can.
+  const voteFor = personId => call('PUT', 'votes', { personId, restaurantId: 'space-220', value: 3 });
+  assert.equal((await voteFor(made.added))[0], 200);
+  assert.equal((await voteFor(other.added))[0], 403);
+  assert.equal((await call('PUT', `people/${other.added}`, { ...trip, name: 'Bo2' }))[0], 403);
+  const kidToken = token;
+  token = await signIn((await call('POST', 'people', { ...trip, name: 'Solo' }))[1].added);
+  assert.equal((await voteFor(kid.added))[0], 403);
+  assert.equal((await voteFor(other.added))[0], 403, 'having no family is not a shared family');
+  token = kidToken;
+
   // An older page sends no family or age, which must not clear them.
   const kit = async body => (await call('PUT', `people/${kid.added}`, { ...trip, name: 'Kit', ...body }))[1].people.find(p => p.id === kid.added);
   assert.deepEqual([(await kit({})).family, (await kit({})).age], [family, 'kid']);

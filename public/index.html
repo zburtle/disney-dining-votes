@@ -39,7 +39,7 @@
         </div>
         <form id="person-form" class="card">
           <h2 id="form-title">Join the trip</h2>
-          <label>Your name <input name="name" maxlength="40" required autocomplete="given-name"></label>
+          <label>Name <input name="name" maxlength="40" required autocomplete="given-name"></label>
           <div class="row">
             <label>First day <input name="start" type="date" required></label>
             <label>Last day <input name="end" type="date" required></label>
@@ -77,7 +77,10 @@
 
     <section id="view-vote" hidden>
       <div class="filters">
-        <input id="search" type="search" placeholder="Search restaurants" aria-label="Search restaurants">
+        <div class="search-row">
+          <input id="search" type="search" placeholder="Search restaurants" aria-label="Search restaurants">
+          <select id="proxy" aria-label="Voting for" hidden></select>
+        </div>
         <div id="areas" class="chips scroll"></div>
       </div>
       <ul id="restaurants" class="list"></ul>

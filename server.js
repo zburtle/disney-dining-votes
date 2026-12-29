@@ -165,8 +165,10 @@ export async function createApp({ dataFile, partyCode = '' }) {
 
   const signedInAs = (personId, token) => token && data.sessions[personId]?.includes(digest(token).toString('hex'));
   function authorize(personId, token) {
-    findPerson(personId);
-    if (!signedInAs(personId, token)) fail(403, 'Pick your name and enter your PIN first.');
+    const { family } = findPerson(personId);
+    // Family members can act for each other.
+    const allowed = data.people.some(p => (p.id === personId || (family && p.family === family)) && signedInAs(p.id, token));
+    if (!allowed) fail(403, 'Pick your name and enter your PIN first.');
   }
   function whoIs(token) {
     const person = data.people.find(p => signedInAs(p.id, token)) || fail(403, 'Pick your name and enter your PIN first.');

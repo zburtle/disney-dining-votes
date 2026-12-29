@@ -33,7 +33,8 @@ The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and
 ## PINs
 
 The first time someone picks their name they choose a 4-digit PIN. Picking that name again, on any
-phone, asks for it, and only then can its votes and dates be changed. A phone stays signed in until
+phone, asks for it, and only then can its votes and dates be changed. The exception is family: once signed
+in, anyone can vote for, edit or remove people in their own family without that person's PIN. A phone stays signed in until
 someone switches person. Five wrong tries lock that name's sign-in for 15 minutes.
 
 If someone forgets theirs, stop the app, clear the PIN (votes are kept) and start it again:
@@ -74,7 +75,8 @@ in the plan are counted, not lunches or snacks. Check with Disney before relying
 - It doesn't check real reservation availability, table sizes or which park you're in that day.
   It favours meals in the same area on the same day, but may still suggest two parks.
 - The plan is recalculated after every vote, so vote first and book afterwards.
-- PINs stop mix-ups and casual meddling, not a determined attacker. Whoever picks a name first
+- PINs stop mix-ups and casual meddling, not a determined attacker. Anyone can join any family, and
+  then act for its members. Whoever picks a name first
   chooses its PIN, and anyone signed in can add restaurants, and anyone at all can change meals per day.
 - The restaurant list is in `restaurants.js` and its menu links are in `menus.js`. People can
   add a link with any restaurant they add themselves. Only the person
