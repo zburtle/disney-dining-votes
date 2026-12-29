@@ -62,6 +62,7 @@ Resorts|Yachtsman Steakhouse (Yacht Club)|D
 Resorts|Cape May Cafe (Beach Club)|BD
 Resorts|Trail's End (Fort Wilderness)|BLD
 Resorts|Hoop-Dee-Doo Musical Revue|D|Fort Wilderness
+Resorts|Resort Cafeteria|BLD|Any resort
 Disney Springs|The BOATHOUSE|LD
 Disney Springs|Chef Art Smith's Homecomin'|LD
 Disney Springs|The Edison|LD

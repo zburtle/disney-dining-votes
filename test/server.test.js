@@ -201,10 +201,10 @@ test('data saved when PINs belonged to each person carries over', async t => {
   assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));
 });
 
-test('every listed restaurant links to its menu, except the walk around EPCOT', async () => {
+test('every listed restaurant links to its menu, except the two that are not one place', async () => {
   const { default: list } = await import('../restaurants.js');
-  assert.deepEqual(list.filter(r => !r.menu).map(r => r.id), ['epcot-around-the-world']);
-  assert.equal(new Set(list.map(r => r.menu)).size, list.length, 'two places share a link');
+  assert.deepEqual(list.filter(r => !r.menu).map(r => r.id), ['epcot-around-the-world', 'resort-cafeteria']);
+  assert.equal(new Set(list.map(r => r.menu).filter(Boolean)).size, list.length - 2, 'two places share a link');
 });
 
 test('an added restaurant can carry a menu link and a credit cost, both checked', async t => {

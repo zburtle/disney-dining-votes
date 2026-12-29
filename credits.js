@@ -2,7 +2,8 @@
 // page on disneyworld.disney.go.com in December 2026; Disney can change these at any time.
 // Costs: 1 or 2 table-service credits, 'quick' for one quick-service credit, 0 for not accepted.
 const notAccepted = ['california-grill-contemporary', 'monsieur-paul', 'oga-s-cantina', 'space-220', 'takumi-tei', 'wine-bar-george'];
-const quick = ['geyser-point-wilderness-lodge', 'satu-li-canteen', 'trail-s-end-fort-wilderness'];
+const quick = ['geyser-point-wilderness-lodge', 'resort-cafeteria', 'satu-li-canteen', 'trail-s-end-fort-wilderness'];
+// "Resort Cafeteria" stands for any resort's food court; those are quick service.
 const two = [
   'be-our-guest-restaurant', 'cinderella-s-royal-table', 'flying-fish', 'hoop-dee-doo-musical-revue', 'jaleo',
   'jiko-animal-kingdom-lodge', 'le-cellier-steakhouse', 'morimoto-asia', 'narcoossee-s-grand-floridian',
