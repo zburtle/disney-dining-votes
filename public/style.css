@@ -152,8 +152,8 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 /* First-time setup */
 .back[hidden] + .primary { grid-column: 1 / -1; }
 #setup-members, #setup-summary { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
-#setup-copy { display: grid; gap: 0.5rem; }
-#setup-copy:empty, #setup-members:empty { display: none; }
+.copy { display: grid; gap: 0.5rem; }
+.copy:empty, #setup-members:empty { display: none; }
 #setup-members li, #setup-summary li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap); padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--tint); }
 #setup-members small { flex: none; }
 #setup-bar { position: fixed; inset: auto 0 0; z-index: 2; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }

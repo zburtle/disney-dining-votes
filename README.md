@@ -31,7 +31,7 @@ without it anyone with the address can see names and dates, join, and vote).
 The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want as 1.
 
 New visitors tap **Get started**, which walks them through creating or joining a family, adding its
-people, entering dining credits and picking restaurants for each person, or copying a family member's picks. Everything can be changed
+people, entering dining credits and picking restaurants for each person, or copying a family member's picks (also on the **Vote** tab). Everything can be changed
 later from the tabs.
 
 ## PINs

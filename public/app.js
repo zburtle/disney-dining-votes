@@ -332,14 +332,22 @@ function renderPicksStep() {
   const nameOf = id => state.people.find(p => p.id === id)?.name;
   $('#setup-picks-title').textContent = `${nameOf(me)}'s picks`;
   $('#setup-count').textContent = `${picksOf(me)} picked`;
-  const others = state.people.filter(p => canActFor(p) && p.id !== me && picksOf(p.id) && picksKey(p.id) !== picksKey(me));
-  $('#setup-copy').replaceChildren(...others.map(p => el('button', { type: 'button', onclick: () => copyPicks(p) }, `Same picks as ${p.name}`)));
   $('#setup-picks-next').textContent = at + 1 < queue.length ? `Next: ${nameOf(queue[at + 1])}` : 'Finish';
+}
+
+// One button for each family member whose picks differ from this person's.
+function renderCopy() {
+  const others = state.people.filter(p => me && canActFor(p) && p.id !== me && picksOf(p.id) && picksKey(p.id) !== picksKey(me));
+  for (const list of document.querySelectorAll('.copy')) {
+    list.replaceChildren(...others.map(p => el('button', { type: 'button', onclick: () => copyPicks(p) }, `Same picks as ${p.name}`)));
+  }
+  $('#copy-picks').hidden = !others.length || Boolean(setup);
 }
 
 function copyPicks(from) {
   const count = picksOf(me);
   if (count && !confirm(`Replace ${current().name}'s ${count === 1 ? '1 pick' : `${count} picks`} with ${from.name}'s?`)) return;
+  $('#copy-picks').open = false;
   change('PUT', 'picks', { from: from.id, to: me });
 }
 
@@ -347,6 +355,7 @@ function renderVote() {
   const mates = state.people.filter(canActFor);
   $('#proxy').hidden = !me || mates.length < 2 || Boolean(setup);
   if (setup) renderPicksStep();
+  renderCopy();
   const options = JSON.stringify(mates.map(p => [p.id, p.name]));
   if ($('#proxy').dataset.options !== options) { // left alone otherwise, as it may be open
     $('#proxy').replaceChildren(...mates.map(p => el('option', { value: p.id }, `For ${p.name}`)));
