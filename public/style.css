@@ -137,3 +137,9 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 .manage { display: flex; justify-content: flex-end; gap: 0.5rem; margin: calc(var(--gap) * -0.5) -0.75rem -0.6rem; }
 .manage button { min-height: 2.5rem; padding: 0.3rem 0.75rem; border: 0; background: none; font-size: 0.9rem; }
 .manage button:not(.danger) { color: var(--muted); }
+
+/* Dining credits */
+#credits-list { display: grid; gap: var(--gap); }
+.credit { padding-top: var(--gap); border-top: 1px solid var(--line); }
+.credit-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--gap); }
+.credit .danger { color: var(--red); }

@@ -1,4 +1,5 @@
 import { buildSchedule, formatDay, formatRange, MEALS, WANT, MUST } from './scheduler.js';
+import { creditText, creditUse } from './credits.js';
 
 const $ = selector => document.querySelector(selector);
 const store = {
@@ -129,6 +130,9 @@ const placeOf = r => r.resort || r.area;
 const heading = (r, details) => el('div', { className: 'heading' },
   el('div', {}, el('strong', {}, r.name), el('small', {}, details)),
   r.menu ? el('a', { href: r.menu, target: '_blank', rel: 'noopener noreferrer', className: 'menu', ariaLabel: `Menu for ${r.name}, opens in a new tab` }, 'Menu') : null);
+// Credit costs are only worth showing once someone is on a dining plan.
+const cost = (r, meals) => (state.people.some(p => p.plan) ? creditText(r, meals) : '');
+const join = (...parts) => parts.filter(Boolean).join('\u00a0· ');
 const current = () => state?.people.find(p => p.id === me);
 
 function render() {
@@ -171,7 +175,7 @@ function startEditing() {
   const person = current();
   editing = true;
   const form = $('#person-form');
-  for (const key of ['name', 'start', 'end']) form.elements[key].value = person[key];
+  for (const key of ['name', 'start', 'end', 'plan']) form.elements[key].value = person[key] || '';
   renderJoin();
 }
 
@@ -229,7 +233,7 @@ function renderVote() {
 
   $('#restaurants').replaceChildren(...rows.map(r => el('li', { className: 'card' },
     el('div', {},
-      heading(r, `${placeOf(r)} · ${r.meals.join(', ')}`),
+      heading(r, join(placeOf(r), r.meals.join(', '), cost(r).replace(/(\d) /g, '$1\u00a0'))),
       fans(r.id).length ? el('small', { className: 'fans' },
         ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => el('span', { className: v[r.id] === MUST ? 'tag must' : 'tag', title: v[r.id] === MUST ? 'Must' : 'Want' },
           v[r.id] === MUST ? icon('heart') : null, [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
@@ -254,7 +258,7 @@ function renderTop() {
     return el('li', { className: 'card ranked' },
       el('span', { className: 'rank' }, String(rank)),
       el('div', {},
-        heading(places.get(rid), [placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`].filter(Boolean).join(' · ')),
+        heading(places.get(rid), join(placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`, cost(places.get(rid)))),
         el('small', { className: 'fans' }, ...fans.map(p => el('span', { className: 'tag' },
           state.votes[p.id][rid] === MUST ? icon('heart') : null, names.get(p.id)))),
         el('small', { className: 'planned' }, tables.length
@@ -278,6 +282,8 @@ function renderPlan() {
   $('#notes summary').textContent = `Split groups and missed picks (${notes.length})`;
   $('#notes-list').replaceChildren(...notes.map(card));
 
+  renderCredits(onlyMine);
+
   const sittings = schedule.sittings.filter(s => !onlyMine || s.people.includes(me));
   const days = Map.groupBy ? Map.groupBy(sittings, s => s.date) : group(sittings);
   $('#days').replaceChildren(...[...days].map(([date, list]) => el('div', { className: 'card' },
@@ -285,9 +291,25 @@ function renderPlan() {
     ...list.map(s => el('div', { className: 'sitting' },
       el('span', { className: 'meal' }, s.meal),
       el('div', {},
-        heading(places.get(s.restaurantId), `${placeOf(places.get(s.restaurantId))} · ${s.people.length === 1 ? '1 person' : `${s.people.length} people`}`),
+        heading(places.get(s.restaurantId), join(placeOf(places.get(s.restaurantId)), s.people.length === 1 ? '1 person' : `${s.people.length} people`, cost(places.get(s.restaurantId), [s.meal]))),
         el('small', { className: 'fans' }, ...s.people.map(id => el('span', { className: 'tag' }, names.get(id))))))))));
   if (!sittings.length) $('#days').append(el('p', { className: 'card' }, 'Vote for some restaurants and the plan appears here.'));
+}
+
+function renderCredits(onlyMine) {
+  const rows = creditUse(state, schedule.sittings).filter(u => !onlyMine || u.person.id === me);
+  const isOver = u => u.over.table + u.over.quick > 0;
+  const over = rows.filter(isOver).length;
+  $('#credits').hidden = !rows.length;
+  $('#credits summary').textContent = `Dining credits${over ? ` (${over} over)` : ''}`;
+  const tally = (u, kind) => `${u.used[kind]} of ${u.total[kind]} ${kind} credits`;
+  $('#credits-list').replaceChildren(...rows.sort((a, b) => isOver(b) - isOver(a)).map(u => el('div', { className: 'credit' },
+    el('div', { className: 'credit-top' }, el('strong', {}, u.person.name),
+      el('span', { className: isOver(u) ? 'danger' : '' }, join(u.plan.table && tally(u, 'table'), (u.used.quick || !u.plan.table) && tally(u, 'quick')))),
+    el('small', {}, `${u.plan.name} plan, ${u.nights === 1 ? '1 night' : `${u.nights} nights`}`),
+    isOver(u) ? el('small', { className: 'danger' }, `${u.over.table + u.over.quick} over: pay for a meal or drop one`) : null,
+    u.notCovered.length ? el('small', {}, `Pay separately: ${u.notCovered.join(', ')}`) : null,
+    u.unknown.length ? el('small', {}, `Not counted: ${u.unknown.join(', ')}`) : null)));
 }
 
 function group(sittings) {
@@ -379,6 +401,7 @@ const placeFrom = form => ({
   name: form.elements.name.value,
   area: form.elements.area.value,
   menu: form.elements.menu.value.trim(),
+  credits: /^\d$/.test(form.elements.credits.value) ? Number(form.elements.credits.value) : form.elements.credits.value,
   meals: MEALS.filter(m => form.elements[m].checked),
 });
 
@@ -396,6 +419,7 @@ function editPlace(r) {
   editingPlace = r.id;
   const { elements } = $('#edit-form');
   for (const key of ['name', 'area', 'menu']) elements[key].value = r[key] || '';
+  elements.credits.value = Object.values(r.credits || {})[0] ?? '';
   for (const meal of MEALS) elements[meal].checked = r.meals.includes(meal);
   $('#edit-error').textContent = '';
   $('#edit-place').showModal();

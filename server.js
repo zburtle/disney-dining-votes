@@ -5,12 +5,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import seed from './restaurants.js';
 import { MEALS, WANT, MUST, tripDays } from './public/scheduler.js';
+import { PLANS, COSTS } from './public/credits.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const files = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/scheduler.js': ['scheduler.js', 'text/javascript'],
+  '/credits.js': ['credits.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -79,14 +81,19 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (data.people.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
       fail(409, `"${name}" is already on the list. Pick them under "Who are you?"`);
     }
-    return { id, name, start, end };
+    if (body.plan && !Object.hasOwn(PLANS, body.plan)) fail(400, 'No such dining plan.');
+    // A page opened before plans existed doesn't send one; leave what's saved alone.
+    return { id, name, start, end, ...(body.plan === undefined ? {} : { plan: body.plan }) };
   };
   const place = (body, id) => {
     const name = text(body.name, 'Name', 60);
     const meals = MEALS.filter(m => Array.isArray(body.meals) && body.meals.includes(m));
     if (!meals.length) fail(400, 'Choose at least one meal.');
     if (state().restaurants.some(r => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) fail(409, 'Already listed.');
-    return { id, name, area: text(body.area, 'Area', 30), menu: webLink(body.menu), meals };
+    const cost = body.credits ?? '';
+    if (cost !== '' && !COSTS.includes(cost)) fail(400, 'Bad credit cost.');
+    const credits = cost === '' ? undefined : Object.fromEntries(meals.map(m => [m, cost]));
+    return { id, name, area: text(body.area, 'Area', 30), menu: webLink(body.menu), credits, meals };
   };
   // Only whoever added a place can change it; the built-in list can't be changed from the app.
   const ownPlace = (id, token) => {

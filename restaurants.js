@@ -1,5 +1,6 @@
 import { MEALS } from './public/scheduler.js';
 import menuFor from './menus.js';
+import creditsFor from './credits.js';
 
 // Starting list. Breakfasts were checked in December 2026. Menus, meal periods and closures change often: check Disney's site before booking.
 // Meals served: B = breakfast, L = lunch, D = dinner. Only those in MEALS are offered.
@@ -81,5 +82,6 @@ export default list.trim().split('\n').map(line => {
   const [area, fullName, codes, listedResort] = line.split('|');
   const [, name, resort = listedResort] = fullName.match(/^(.*?)(?: \((.*)\))?$/);
   const id = fullName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return { id, name, area, resort, menu: menuFor(id), meals: [...codes].map(c => meals[c]).filter(m => MEALS.includes(m)) };
+  const served = [...codes].map(c => meals[c]).filter(m => MEALS.includes(m));
+  return { id, name, area, resort, menu: menuFor(id), credits: creditsFor(id, served), meals: served };
 });

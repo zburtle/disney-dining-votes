@@ -44,6 +44,14 @@
             <label>First day <input name="start" type="date" required></label>
             <label>Last day <input name="end" type="date" required></label>
           </div>
+          <label>Dining plan
+            <select name="plan">
+              <option value="">None</option>
+              <option value="quick">Quick-Service</option>
+              <option value="table">Table-Service</option>
+              <option value="deluxe">Deluxe Table-Service</option>
+            </select>
+          </label>
           <button class="primary" id="form-submit">Join</button>
           <button type="button" id="cancel-edit" hidden>Add someone else</button>
           <button type="button" id="remove" class="danger" hidden>Remove me from the trip</button>
@@ -69,6 +77,15 @@
             <label><input type="checkbox" name="breakfast"> Breakfast</label>
             <label><input type="checkbox" name="dinner" checked> Dinner</label>
           </fieldset>
+          <label>Dining plan cost
+            <select name="credits">
+              <option value="">Not sure</option>
+              <option value="1">1 table-service credit</option>
+              <option value="2">2 table-service credits</option>
+              <option value="quick">1 quick-service credit</option>
+              <option value="0">Doesn't take dining plans</option>
+            </select>
+          </label>
           <button class="primary">Add restaurant</button>
         </form>
       </details>
@@ -91,6 +108,10 @@
       <details id="notes" class="card" hidden>
         <summary></summary>
         <div id="notes-list"></div>
+      </details>
+      <details id="credits" class="card" hidden>
+        <summary></summary>
+        <div id="credits-list"></div>
       </details>
       <div id="days"></div>
     </section>

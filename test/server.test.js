@@ -176,3 +176,31 @@ test('only the person who added a place can edit or delete it', async t => {
   assert.equal(JSON.stringify([after.votes, after.meals]).includes(id), false);
   assert.equal((await call('DELETE', `restaurants/${id}`, undefined, bo.token))[0], 404);
 });
+
+test('dining plans and added costs are checked and saved', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
+  const app = await createApp({ dataFile: join(dir, 'party.json') });
+  await new Promise(done => app.listen(0, done));
+  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
+  let token = '';
+  const call = async (method, path, body) => {
+    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
+      method, headers: { 'content-type': 'application/json', 'x-person-token': token }, body: JSON.stringify(body),
+    });
+    return [res.status, await res.json()];
+  };
+  const trip = { name: 'Sam', start: '2027-03-01', end: '2027-03-05' };
+  for (const plan of ['gold', 'toString', 1]) assert.equal((await call('POST', 'people', { ...trip, plan }))[0], 400);
+  const [, { added }] = await call('POST', 'people', { ...trip, plan: 'table' });
+  ({ token } = (await call('POST', 'pin', { personId: added, pin: '1234', create: true }))[1]);
+  const save = async body => (await call('PUT', `people/${added}`, { ...trip, ...body }))[1].people[0].plan;
+  assert.equal(await save({}), 'table', 'an older page does not wipe the plan');
+  assert.equal(await save({ plan: 'deluxe' }), 'deluxe');
+  assert.equal(await save({ plan: '' }), '');
+
+  const spot = { name: 'Spot', area: 'x', meals: ['breakfast', 'dinner'] };
+  assert.equal((await call('POST', 'restaurants', { ...spot, credits: 3 }))[0], 400);
+  const [, { custom: [{ id, credits }] }] = await call('POST', 'restaurants', { ...spot, credits: 0 });
+  assert.deepEqual(credits, { breakfast: 0, dinner: 0 });
+  assert.equal((await call('PUT', `restaurants/${id}`, { ...spot, credits: '' }))[1].custom[0].credits, undefined);
+});
