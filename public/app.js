@@ -148,7 +148,6 @@ function apply(result) {
   const first = !state;
   seen = snapshot;
   state = next;
-  schedule = null;
   family ||= current()?.family || ''; // signed in before PINs belonged to families
   if (family && !state.families.some(f => f.id === family)) signOut();
   else if (me && !canActFor(current())) actAs('');
@@ -169,12 +168,46 @@ const current = () => state?.people.find(p => p.id === me);
 
 const ages = { teen: ' (10–17)', kid: ' (kid)', under3: ' (under 3)' };
 
+// The plan is worked out in the background. Until a new one is ready the last one stays up, without
+// any people or places that have gone since.
+let planner = null; // the worker, while it's busy or ready for more
+let planning = false;
+let plannedFor = '';
 let planTimer = 0;
-function showPlan() {
-  schedule ||= buildSchedule(state);
+function requestPlan() {
+  const { people, restaurants, votes, meals, cash, families, maxPerDay, minParty, minAdults } = state;
+  const input = { people, restaurants, votes, meals, cash, families, maxPerDay, minParty, minAdults };
+  const key = JSON.stringify(input);
+  if (key === plannedFor) return;
+  plannedFor = key;
+  if (schedule) {
+    const here = new Set(people.map(p => p.id)), open = new Set(restaurants.map(r => r.id));
+    schedule = { ...schedule,
+      ranked: schedule.ranked.filter(rid => open.has(rid)),
+      alerts: schedule.alerts.filter(a => (!a.personId || here.has(a.personId)) && (a.pay || []).every(({ rid }) => open.has(rid))),
+      sittings: schedule.sittings.filter(s => open.has(s.restaurantId)).map(s => ({ ...s, people: s.people.filter(id => here.has(id)) })).filter(s => s.people.length) };
+  }
+  if (planning) { planner?.terminate(); planner = null; } // what it's working on is out of date
+  planning = true;
+  clearTimeout(planTimer);
+  planTimer = setTimeout(() => {
+    // Without background workers, do it here.
+    const fallBack = () => { planner = null; showPlan(buildSchedule(input)); };
+    try {
+      planner ||= new Worker('/planner.js', { type: 'module' });
+      planner.onmessage = ({ data: { points: totals, ...plan } }) => showPlan({ ...plan, score: rid => totals[rid] || 0 });
+      planner.onerror = event => { event.preventDefault(); fallBack(); };
+      planner.postMessage(input);
+    } catch { fallBack(); }
+  }, 150);
+}
+function showPlan(plan) {
+  planning = false;
+  schedule = plan;
   const errors = schedule.alerts.filter(a => a.level === 'error').length;
   $('#badge').hidden = !errors;
   $('#badge').textContent = errors;
+  if (view === 'top' || view === 'plan') render();
 }
 
 function render() {
@@ -191,9 +224,12 @@ function render() {
   }
   if (view !== 'vote') order = null;
   if (!state) return;
-  // Working out the plan takes a moment on a phone, so where only the badge needs it, it waits.
-  clearTimeout(planTimer);
-  if (view === 'top' || view === 'plan') showPlan(); else planTimer = setTimeout(showPlan, 400);
+  requestPlan();
+  const needsPlan = view === 'top' || view === 'plan';
+  $('#planning').hidden = !needsPlan || !planning;
+  $('#planning').textContent = schedule ? 'Updating the plan…' : 'Working out the plan…';
+  if (needsPlan) $(`#view-${view}`).hidden = !schedule;
+  if (needsPlan && !schedule) return;
   ({ join: renderJoin, setup: renderSetup, vote: renderVote, top: renderTop, plan: renderPlan })[view]();
 }
 
@@ -473,7 +509,7 @@ function payFor(personIds, restaurantId, meal, paying) {
 function payList({ restaurantId, meal, date }) {
   const family = state.people.filter(p => me && canActFor(p) && p.start <= date && date <= p.end && state.votes[p.id]?.[restaurantId] !== HECK_NO);
   if (!family.length || state.restaurants.find(r => r.id === restaurantId).fillsIn) return null;
-  const key = `${restaurantId}|${meal}|${date}`, isOpen = payOpen === key;
+  const key = `${restaurantId}|${meal}`, isOpen = payOpen === key;
   const pays = p => state.cash[p.id]?.[restaurantId] === meal;
   const chip = (label, who) => el('button', { type: 'button', className: who.every(pays) ? 'chip on' : 'chip', ariaPressed: String(who.every(pays)),
     onclick: () => payFor(who.map(p => p.id), restaurantId, meal, !who.every(pays)) }, label);
@@ -550,7 +586,7 @@ for (const button of document.querySelectorAll('nav button')) {
 $('#who').onclick = () => { adding = false; view = 'join'; render(); if (me) startEditing(); };
 $('#proxy').onchange = event => { actAs(event.target.value); render(); };
 $('#search').oninput = () => state && renderVote();
-$('#scope').onchange = () => renderPlan();
+$('#scope').onchange = () => schedule && renderPlan();
 $('#max').onchange = event => change('PUT', 'settings', { maxPerDay: Number(event.target.value) });
 
 $('#code-form').onsubmit = event => {

@@ -62,11 +62,11 @@ docker start disney-dining
   adults (18 and up). People with no preference make up
   the numbers where they're needed. On days with fewer people or adults than that, whoever is there is enough.
 - Breakfast has no limit on groups, and only people who asked for it are included.
+- An adult's Must brings their whole family, breakfast or dinner. It ranks below a relative's own Musts and
+  above their Wants, and it never overrides a Heck no. Without enough credits for everyone, some stay behind.
 - Must picks come first: the plan fits as many as it can, then goes for the most points. This is a
-  search, not a proof. Checked against every possible plan for 1,000 small random parties with minimum
-  sizes, it missed a possible Must in 10 and fell short on points in another 22. With no minimum it never
-  missed a Must. With families short of credits it never went over them, and missed a possible Must
-  in 10 of 300.
+  search, not a proof: checked against every possible plan for small random parties, it misses a possible
+  Must in about 1 in 100, or 3 in 100 when credits are short. It runs in the background and can take a few seconds on a phone.
 - One sit-down per meal per person, up to the daily limit, and no restaurant twice.
 - Resort Cafeteria isn't voted on. It fills in for whoever has no dinner on a night, such as a family out of credits. It
   isn't one of the two dinners and has no minimum size, but kids don't go without an adult. Lunch isn't planned.

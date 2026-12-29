@@ -134,7 +134,7 @@ test('a breakfast must-do with too few voters says so, and does not talk about d
     minParty: 4, minAdults: 2,
   });
   assert.equal(alerts[0].level, 'error');
-  assert.match(alerts[0].detail, /breakfast is only for people who voted for it: Ann, Bob\. A group needs at least 4 people/);
+  assert.match(alerts[0].detail, /breakfast is only for people who voted for it and the families of adults who said Must: Ann, Bob\. A group needs at least 4 people/);
   assert.doesNotMatch(alerts[0].detail, /dinner/);
 });
 
@@ -159,7 +159,7 @@ test('the fill-in place takes nights with no dinner, and votes for it are ignore
 test('people with no preference make up the numbers for a second dinner', () => {
   const inFamily = (id, family) => ({ ...person(id, '2027-03-01'), family });
   const { sittings } = buildSchedule({
-    people: [...['a', 'b', 'c', 'd', 'e', 'x'].map(id => inFamily(id, 'big')), inFamily('y', 'other'), inFamily('z', 'third')],
+    people: [...['a', 'b', 'c', 'd'].map(id => inFamily(id, 'big')), inFamily('e', 'loose'), inFamily('x', 'loose'), inFamily('y', 'other'), inFamily('z', 'third')],
     restaurants: [place('r', 'dinner'), place('s', 'dinner')],
     votes: { a: { r: MUST }, b: { r: MUST }, c: { r: MUST }, d: { r: MUST }, z: { s: MUST } },
     minParty: 4,
@@ -211,6 +211,31 @@ test('a must-do beyond the family\'s credits says so and offers paying', () => {
   assert.deepEqual([sittings, alerts[0].pay], [[], [{ rid: 'r', meal: 'dinner' }]]);
   assert.match(alerts[0].detail, /takes 2 credits each, and their family has 1 left/);
   assert.equal(buildSchedule({ ...party, cash: { a: { r: 'dinner' } } }).sittings.length, 1);
+});
+
+test('an adult\'s must-do breakfast brings their family, but a want or a kid\'s must does not', () => {
+  const party = {
+    people: [fam('mum', 'f'), fam('dad', 'f'), fam('teen', 'f', { age: 'teen' }), fam('kid', 'f', { age: 'kid' }), fam('picky', 'f', { age: 'kid' }), fam('x', 'g'), fam('y', 'g')],
+    restaurants: [place('castle', 'breakfast', 'dinner')],
+    meals: { mum: { castle: ['breakfast'] }, teen: { castle: ['breakfast'] }, kid: { castle: ['breakfast'] } },
+    minParty: 4, minAdults: 2,
+  };
+  const plan = votes => buildSchedule({ ...party, votes });
+  const { sittings, alerts, score } = plan({ mum: { castle: MUST }, dad: { castle: NO }, picky: { castle: HECK_NO } });
+  assert.deepEqual(sittings.map(s => [s.meal, s.people.sort()]), [['breakfast', ['dad', 'kid', 'mum', 'teen']]]);
+  assert.deepEqual([score('castle'), alerts], [1, []], 'points and alerts only count real votes');
+  assert.deepEqual(plan({ mum: { castle: WANT } }).sittings, []);
+  assert.deepEqual(plan({ teen: { castle: MUST }, kid: { castle: MUST } }).sittings, []);
+});
+
+test('an adult\'s must-do dinner brings their family rather than letting them go to the other one', () => {
+  const day = (id, family, more) => ({ ...person(id, '2027-03-01'), family, ...more });
+  const { sittings } = buildSchedule({
+    people: [day('mum', 'f'), day('dad', 'f'), day('kid', 'f', { age: 'kid' }), day('teen', 'f', { age: 'teen' }), ...['w', 'x', 'y', 'z'].map(id => day(id, 'g'))],
+    restaurants: [place('r', 'dinner'), place('s', 'dinner')],
+    votes: { mum: { r: MUST }, dad: { s: WANT }, kid: { s: WANT }, teen: { s: MUST }, w: { s: MUST } },
+  });
+  assert.deepEqual(sittings.map(s => [s.restaurantId, s.people.sort().join()]).sort(), [['r', 'dad,kid,mum'], ['s', 'teen,w,x,y,z']]);
 });
 
 test('random families never go over their credits', () => {

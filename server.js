@@ -12,6 +12,7 @@ const files = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/scheduler.js': ['scheduler.js', 'text/javascript'],
+  '/planner.js': ['planner.js', 'text/javascript'],
   '/credits.js': ['credits.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],

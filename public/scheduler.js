@@ -15,6 +15,7 @@ export const MUST = 3;
 export const NO = -1;
 export const HECK_NO = -2; // a code, not a score: see points()
 export const DINNER_GROUPS = 2;
+const ALONG = 'along'; // not a vote: going because an adult in the family said Must
 
 // What a vote is worth. No and heck no count the same, but heck no also rules the place out.
 export const points = vote => (vote === HECK_NO ? NO : vote || 0);
@@ -63,6 +64,18 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
       wanted.get(rid).push({ person, value, meals: mealsFor(meals, person.id, byId.get(rid)) });
     }
   }
+  // An adult's Must brings their whole family, apart from anyone who said heck no.
+  for (const [rid, fans] of wanted) {
+    for (const { person, value, meals: picked } of [...fans]) {
+      if (value !== MUST || !person.family || !isAdult(person)) continue;
+      for (const relative of people) {
+        if (relative.family !== person.family || votes[relative.id]?.[rid] === HECK_NO) continue;
+        const own = fans.find(v => v.person === relative);
+        if (!own) fans.push({ person: relative, value: ALONG, meals: picked });
+        else if (own.value !== MUST) Object.assign(own, { value: ALONG, asked: own.asked || own.value === WANT, meals: byId.get(rid).meals.filter(m => own.meals.includes(m) || picked.includes(m)) });
+      }
+    }
+  }
   // Someone paying for a meal themselves has settled on it, so it counts as a must-do in the plan. It
   // doesn't change a restaurant's points, and means nothing once nobody wants the place.
   for (const person of people) {
@@ -76,7 +89,20 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
   const ranked = [...totals.keys()].sort((a, b) =>
     score(b) - score(a) || byId.get(a).meals.length - byId.get(b).meals.length || byId.get(a).name.localeCompare(byId.get(b).name));
 
-  const sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults, families, cash });
+  let sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults, families, cash });
+  // Nobody is taken to a breakfast they didn't ask for once the adult they'd go with isn't there.
+  for (const s of sittings.filter(x => x.meal === 'breakfast')) {
+    const fans = wanted.get(s.restaurantId);
+    const staying = s.people.filter(id => {
+      const fan = fans.find(v => v.person.id === id);
+      return fan.value !== ALONG || fan.asked || fans.some(v => v.person.family === fan.person.family && isAdult(v.person)
+        && votes[v.person.id]?.[s.restaurantId] === MUST && s.people.includes(v.person.id));
+    });
+    const there = people.filter(p => isThere(p, s.date));
+    if (staying.length < s.people.length) s.people = isEnough(people.filter(p => staying.includes(p.id)), there, { minParty, minAdults }) ? staying : [];
+  }
+  sittings = sittings.filter(s => s.people.length);
+
   // Before anyone has picked anything, there's no plan to have gaps in.
   const filler = restaurants.find(r => r.fillsIn);
   if (filler && wanted.size) fillIn({ rid: filler.id, sittings, people, maxPerDay });
@@ -84,9 +110,9 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
   return { sittings, alerts: findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, minParty, minAdults, families, cash }), ranked, score };
 }
 
-const MAX_EFFORT = 60000; // about a third of a second on a laptop
+const MAX_EFFORT = 600000; // a second or two on a laptop
 const BIG = 10000; // one more must-do beats any number of points
-const worth = value => (value === MUST ? BIG : 0) + points(value);
+const worth = value => ({ [MUST]: BIG + MUST, [ALONG]: 100 })[value] || points(value);
 
 function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults, families, cash }) {
   // Numbered for speed: this runs on phones. A slot is a date's breakfast (even) or dinner (odd).
@@ -224,7 +250,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, min
       const offered = fits;
       if (fits && pool) {
         const own = spentBy(i), now = (spent.get(pool) || 0) + own - before[2];
-        if (now <= pool.total && (pick.worth >= BIG || own <= share.get(i) || own <= before[2])) spent.set(pool, now);
+        if (now <= pool.total && (pick.worth > WANT || own <= share.get(i) || own <= before[2])) spent.set(pool, now);
         else {
           before[0].forEach((p, spot) => { heldBy[spot] = p; });
           heldAt.set(before[1]);
@@ -236,7 +262,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, min
     // Another sitting could only help with a pick that isn't on offer and that they could still pay for.
     for (const { i, pick, cost, offered } of missed) {
       const pool = pools[i];
-      if (!offered && (!pool || pick.worth >= BIG || ((spent.get(pool) || 0) + cost <= pool.total && (!cost || spentBy(i) + cost <= share.get(i))))) plan.get(i).best ||= pick.worth;
+      if (!offered && (!pool || pick.worth > WANT || ((spent.get(pool) || 0) + cost <= pool.total && (!cost || spentBy(i) + cost <= share.get(i))))) plan.get(i).best ||= pick.worth;
     }
     for (const [i, mine] of plan) settle(i, mine);
 
@@ -549,7 +575,7 @@ function findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, 
     const needs = `A group needs ${groupNeeds({ minParty, minAdults })}.`;
     if (mine.includes('dinner')) return `${byId.get(rid).name}: too many people said heck no, or aren't there on the same days. ${needs}`;
     const others = people.filter(p => p !== person && could('breakfast')(p) && days.some(d => isThere(p, d))).map(p => p.name);
-    return `${byId.get(rid).name} is a breakfast pick, and breakfast is only for people who voted for it: ${[person.name, ...others].join(', ')}. ${needs}`;
+    return `${byId.get(rid).name} is a breakfast pick, and breakfast is only for people who voted for it and the families of adults who said Must: ${[person.name, ...others].join(', ')}. ${needs}`;
   };
 
   // The meal someone could only have by paying for it, if their family's credits don't stretch to it.
@@ -568,7 +594,7 @@ function findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, 
 
   for (const person of people) {
     const missed = level => ranked.filter(rid =>
-      !got.has(`${person.id}|${rid}`) && wanted.get(rid)?.some(v => v.person.id === person.id && v.value === level));
+      !got.has(`${person.id}|${rid}`) && wanted.get(rid)?.some(v => v.person.id === person.id && (v.value === level || (level === WANT && v.asked))));
     const musts = missed(MUST);
     if (musts.length) {
       const days = tripDays(person.start, person.end).length;
@@ -613,7 +639,7 @@ function findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, 
   }
 
   for (const rid of ranked) {
-    const fans = (wanted.get(rid) || []).map(v => v.person);
+    const fans = (wanted.get(rid) || []).filter(v => v.value !== ALONG || v.asked).map(v => v.person);
     if (fans.length < 2) continue;
     // Merge overlapping trips into waves that could never share a table.
     const waves = [];
