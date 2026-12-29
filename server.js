@@ -17,6 +17,25 @@ const files = {
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
 
+// PINs, sign-ins and credits used to belong to each person. Now they belong to a family, and everyone
+// is in one. The PINs a family's members already chose all keep working. Returns whether it changed anything.
+function moveIntoFamilies(data) {
+  const before = JSON.stringify(data);
+  for (const p of data.people) {
+    if (!data.families.some(f => f.id === p.family)) {
+      p.family = randomUUID();
+      data.families.push({ id: p.family, name: `${p.name}'s family`, adult: p.credits || 0, kid: 0 });
+    }
+    delete p.credits;
+    delete p.plan;
+    for (const kept of [data.pins, data.sessions]) {
+      if (kept[p.id]) kept[p.family] = [...(kept[p.family] || []), kept[p.id]].flat();
+      delete kept[p.id];
+    }
+  }
+  return JSON.stringify(data) !== before;
+}
+
 export async function createApp({ dataFile, partyCode = '' }) {
   let data = { people: [], families: [], votes: {}, meals: {}, pins: {}, sessions: {}, custom: [], maxPerDay: 2 };
   try {
@@ -37,15 +56,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
     }
   };
   dropUnservedMeals();
-  // Credits used to belong to each person; now a family shares them.
-  for (const p of data.people) {
-    if (p.credits && !p.family) {
-      p.family = randomUUID();
-      data.families.push({ id: p.family, name: `${p.name}'s family`, adult: p.credits, kid: 0 });
-    }
-    delete p.credits;
-    delete p.plan;
-  }
+  const migrated = moveIntoFamilies(data);
   data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });
 
@@ -58,7 +69,9 @@ export async function createApp({ dataFile, partyCode = '' }) {
     return saving;
   };
 
-  // Everything the page sees. PINs and sessions stay here; only who has a PIN is shared.
+  if (migrated) await save(); // so new family ids stay the same after a restart
+
+  // Everything the page sees. PINs and sessions stay here; only which families have a PIN is shared.
   const state = () => {
     const { pins, sessions, ...shared } = data;
     return { ...shared, hasPin: Object.keys(pins), restaurants: [...seed, ...data.custom] };
@@ -87,7 +100,13 @@ export async function createApp({ dataFile, partyCode = '' }) {
     return name;
   };
   const creditCount = value => (Number.isInteger(value) && value >= 0 && value <= 999 ? value : fail(400, 'Dining credits must be a whole number up to 999.'));
-  const dropEmptyFamilies = () => { data.families = data.families.filter(f => data.people.some(p => p.family === f.id)); };
+  const dropEmptyFamilies = () => {
+    for (const { id } of data.families.filter(f => !data.people.some(p => p.family === f.id))) {
+      data.families = data.families.filter(f => f.id !== id);
+      delete data.pins[id];
+      delete data.sessions[id];
+    }
+  };
   const person = (body, id) => {
     const name = text(body.name, 'Name', 40);
     const { start, end } = body;
@@ -98,18 +117,9 @@ export async function createApp({ dataFile, partyCode = '' }) {
       fail(409, `"${name}" is already on the list. Pick them under "Who are you?"`);
     }
     const result = { id, name, start, end };
-    // An older page doesn't send these; leave what's saved alone.
     if (body.age !== undefined) {
       if (!AGES.includes(body.age)) fail(400, 'Choose an age group.');
       result.age = body.age;
-    }
-    if (body.newFamily !== undefined) {
-      const family = { id: randomUUID(), name: familyName(body.newFamily), adult: 0, kid: 0 };
-      data.families.push(family); // last, so nothing is added when something else is wrong
-      result.family = family.id;
-    } else if (body.family !== undefined) {
-      if (body.family && !data.families.some(f => f.id === body.family)) fail(404, 'That family is gone. Pick another.');
-      result.family = body.family || undefined;
     }
     return result;
   };
@@ -125,54 +135,64 @@ export async function createApp({ dataFile, partyCode = '' }) {
   };
   // Only whoever added a place can change it; the built-in list can't be changed from the app.
   const ownPlace = (id, token) => {
-    const me = whoIs(token);
+    if (!data.families.some(f => signedInTo(f.id, token))) fail(403, 'Pick your name and enter your PIN first.');
     const found = data.custom.find(r => r.id === id) || fail(404, "That place was deleted or can't be changed.");
     // Not a 403: the page takes that to mean the sign-in has ended.
-    if (found.addedBy !== me) fail(400, 'Only the person who added this place can change it.');
+    if (!signedInTo(data.people.find(p => p.id === found.addedBy)?.family, token)) fail(400, 'Only the person who added this place can change it.');
     return found;
   };
   const findPerson = id => data.people.find(p => p.id === id) || fail(404, 'That person was removed.');
 
   const digest = s => createHash('sha256').update(s).digest();
   const hashPin = (pin, salt) => scryptSync(pin, salt, 32).toString('hex');
-  const misses = new Map(); // person id -> { count, until }
-
-  // Sets a person's PIN the first time, checks it after that. Returns a token for their changes.
-  function signIn({ personId, pin, create }) {
-    findPerson(personId);
+  const misses = new Map(); // family id -> { count, until }
+  const newPin = pin => {
     if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) fail(400, 'A PIN is 4 digits.');
-    const saved = data.pins[personId];
-    if (!saved && !create) fail(409, 'No PIN is set yet. Choose one.');
-    if (saved && create) fail(409, 'A PIN was already set. Enter it.');
+    const salt = randomBytes(16).toString('hex');
+    return { salt, hash: hashPin(pin, salt) };
+  };
+  const signedInTo = (familyId, token) => Boolean(token && data.sessions[familyId]?.includes(digest(token).toString('hex')));
+
+  // Sets a family's PIN the first time, checks it after that. Returns a token for their changes.
+  function signIn({ familyId, pin, create }) {
+    if (!data.families.some(f => f.id === familyId)) fail(404, 'That family is gone. Pick another.');
+    const saved = data.pins[familyId];
+    if (!saved && !create) fail(409, 'No PIN is set yet. Create one.');
+    if (saved && create) fail(409, 'This family already has a PIN. Enter it.');
+    const entered = newPin(pin);
     if (saved) {
-      const miss = misses.get(personId) || { count: 0, until: 0 };
+      const miss = misses.get(familyId) || { count: 0, until: 0 };
       if (miss.until > Date.now()) fail(429, `Too many wrong PINs. Try again in ${Math.ceil((miss.until - Date.now()) / 60000)} min.`);
-      if (!timingSafeEqual(Buffer.from(hashPin(pin, saved.salt), 'hex'), Buffer.from(saved.hash, 'hex'))) {
+      if (!saved.some(s => timingSafeEqual(Buffer.from(hashPin(pin, s.salt), 'hex'), Buffer.from(s.hash, 'hex')))) {
         miss.count++;
         if (miss.count >= 5) { miss.count = 0; miss.until = Date.now() + 15 * 60000; }
-        misses.set(personId, miss);
+        misses.set(familyId, miss);
         fail(403, 'That PIN is not right.');
       }
-      misses.delete(personId);
-    } else {
-      const salt = randomBytes(16).toString('hex');
-      data.pins[personId] = { salt, hash: hashPin(pin, salt) };
-    }
+      misses.delete(familyId);
+    } else data.pins[familyId] = [entered];
     const token = randomBytes(32).toString('hex');
-    data.sessions[personId] = [...(data.sessions[personId] || []), digest(token).toString('hex')].slice(-10);
+    data.sessions[familyId] = [...(data.sessions[familyId] || []), digest(token).toString('hex')].slice(-30);
     return token;
   }
 
-  const signedInAs = (personId, token) => token && data.sessions[personId]?.includes(digest(token).toString('hex'));
-  function authorize(personId, token) {
-    const { family } = findPerson(personId);
-    // Family members can act for each other.
-    const allowed = data.people.some(p => (p.id === personId || (family && p.family === family)) && signedInAs(p.id, token));
-    if (!allowed) fail(403, 'Pick your name and enter your PIN first.');
+  // Getting into a family takes its PIN, unless this phone is already signed in to it. Creating one
+  // sets its PIN. Call it last, so nothing is created when something else is wrong.
+  function enterFamily(body, token) {
+    if (body.newFamily !== undefined) {
+      const family = { id: randomUUID(), name: familyName(body.newFamily), adult: 0, kid: 0 };
+      newPin(body.pin); // checks it
+      data.families.push(family);
+      return { family: family.id, token: signIn({ familyId: family.id, pin: body.pin, create: true }) };
+    }
+    if (!body.family) fail(400, 'Choose a family, or create a new one.');
+    if (signedInTo(body.family, token)) return { family: body.family };
+    return { family: body.family, token: signIn({ familyId: body.family, pin: body.pin, create: body.create }) };
   }
-  function whoIs(token) {
-    const person = data.people.find(p => signedInAs(p.id, token)) || fail(403, 'Pick your name and enter your PIN first.');
-    return person.id;
+
+  // Anyone signed in to a family can act for everyone in it.
+  function authorize(personId, token) {
+    if (!signedInTo(findPerson(personId).family, token)) fail(403, 'Pick your name and enter your PIN first.');
   }
 
   async function api(method, path, body, token) {
@@ -181,9 +201,10 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (method === 'POST' && kind === 'people') {
       if (data.people.length >= 100) fail(400, 'The party is full.');
       const added = person(body, randomUUID());
-      data.people.push(added);
+      const entered = enterFamily(body, token);
+      data.people.push({ ...added, family: entered.family });
       await save();
-      return { ...state(), added: added.id };
+      return { ...state(), added: added.id, token: entered.token };
     }
     if (method === 'POST' && kind === 'pin') {
       const signedIn = signIn(body);
@@ -192,20 +213,22 @@ export async function createApp({ dataFile, partyCode = '' }) {
     }
     if (method === 'PUT' && kind === 'people') {
       authorize(id, token);
-      Object.assign(findPerson(id), person(body, id));
+      const changes = person(body, id);
+      const moving = body.newFamily !== undefined || (body.family !== undefined && body.family !== findPerson(id).family);
+      const entered = moving ? enterFamily(body, token) : {};
+      Object.assign(findPerson(id), changes, moving ? { family: entered.family } : {});
       dropEmptyFamilies();
+      await save();
+      return { ...state(), token: entered.token };
     } else if (method === 'DELETE' && kind === 'people') {
       authorize(id, token);
       data.people = data.people.filter(p => p.id !== id);
       delete data.votes[id];
       delete data.meals[id];
-      delete data.pins[id];
-      delete data.sessions[id];
       dropEmptyFamilies();
     } else if (method === 'PUT' && kind === 'families') {
-      const me = findPerson(whoIs(token));
       const family = data.families.find(f => f.id === id) || fail(404, 'That family is gone.');
-      if (me.family !== id) fail(400, "Only someone in this family can change it.");
+      if (!signedInTo(id, token)) fail(403, 'Enter this family\'s PIN first.');
       Object.assign(family, { name: familyName(body.name, id), adult: creditCount(body.adult), kid: creditCount(body.kid) });
     } else if (method === 'PUT' && kind === 'votes') {
       authorize(body.personId, token);
@@ -222,9 +245,9 @@ export async function createApp({ dataFile, partyCode = '' }) {
       if (body.value) mine[body.restaurantId] = body.value;
       else delete mine[body.restaurantId];
     } else if (method === 'POST' && kind === 'restaurants') {
-      const addedBy = whoIs(token);
+      authorize(body.personId, token);
       if (data.custom.length >= 100) fail(400, 'Too many added restaurants.');
-      data.custom.push({ ...place(body, `custom-${randomUUID()}`), addedBy });
+      data.custom.push({ ...place(body, `custom-${randomUUID()}`), addedBy: body.personId });
     } else if (method === 'PUT' && kind === 'restaurants') {
       Object.assign(ownPlace(id, token), place(body, id));
       dropUnservedMeals();

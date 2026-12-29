@@ -32,18 +32,18 @@ The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and
 
 ## PINs
 
-The first time someone picks their name they choose a 4-digit PIN. Picking that name again, on any
-phone, asks for it, and only then can its votes and dates be changed. The exception is family: once signed
-in, anyone can vote for, edit or remove people in their own family without that person's PIN. A phone stays signed in until
-someone switches person. Five wrong tries lock that name's sign-in for 15 minutes.
+Everyone is in a family, and each family has one 4-digit PIN. Whoever creates the family creates the
+PIN; anyone joining it, or picking a name in it on a new phone, enters it. Once signed in, a phone can
+vote for, edit, add or remove anyone in that family. Five wrong tries lock the family's sign-in for 15
+minutes. Someone on their own is a family of one.
 
-If someone forgets theirs, stop the app, clear the PIN (votes are kept) and start it again:
+If a family forgets theirs, stop the app, clear the PIN (votes are kept) and start it again:
 
 ```sh
-node reset-pin.js "Sam"
+node reset-pin.js "The Smiths"
 # Docker:
 docker stop disney-dining
-docker run --rm -v disney-dining-data:/data disney-dining-votes node reset-pin.js "Sam"
+docker run --rm -v disney-dining-data:/data disney-dining-votes node reset-pin.js "The Smiths"
 docker start disney-dining
 ```
 
@@ -60,11 +60,9 @@ docker start disney-dining
 
 ## Dining credits
 
-People can be put in a family under **Me**, with an age group: adult (10+), kid (3–9) or under 3, the
-groups Disney uses. A family shares two pools of table-service credits for the whole trip, one for
+Each person has an age group: adult (10+), kid (3–9) or under 3, the groups Disney uses. A family shares two pools of table-service credits for the whole trip, one for
 adults and one for kids. Anyone in the family can enter them, and adults get a button for adding kids. Once a family has credits, cards show
-what each place costs and the **Plan** tab adds up what each family would use. Someone on their own
-can be a family of one. Under 3s use no credits, and quick-service credits aren't tracked.
+what each place costs and the **Plan** tab adds up what each family would use. Under 3s use no credits, and quick-service credits aren't tracked.
 
 Going over is flagged, but it doesn't change the plan: people can always pay for a meal. Costs are in
 `credits.js`, taken from Disney's restaurant pages in December 2026. Only the breakfasts and dinners
@@ -75,9 +73,8 @@ in the plan are counted, not lunches or snacks. Check with Disney before relying
 - It doesn't check real reservation availability, table sizes or which park you're in that day.
   It favours meals in the same area on the same day, but may still suggest two parks.
 - The plan is recalculated after every vote, so vote first and book afterwards.
-- PINs stop mix-ups and casual meddling, not a determined attacker. Anyone can join any family, and
-  then act for its members. Whoever picks a name first
-  chooses its PIN, and anyone signed in can add restaurants, and anyone at all can change meals per day.
+- PINs stop mix-ups and casual meddling, not a determined attacker. Anyone
+  signed in can add restaurants, and anyone at all can change meals per day.
 - The restaurant list is in `restaurants.js` and its menu links are in `menus.js`. People can
   add a link with any restaurant they add themselves. Only the person
   who added a restaurant can edit or delete it (deleting removes its votes). If they leave the trip,

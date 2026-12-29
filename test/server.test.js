@@ -1,98 +1,187 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash, scryptSync } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server.js';
 
-test('join, vote, persist, and reject bad input', async t => {
+const trip = { start: '2027-03-01', end: '2027-03-05' };
+
+async function start(t, saved, partyCode) {
   const dir = await mkdtemp(join(tmpdir(), 'dining-'));
   const dataFile = join(dir, 'party.json');
-  const start = async () => {
-    const app = await createApp({ dataFile, partyCode: 'mouse' });
+  if (saved) await writeFile(dataFile, JSON.stringify(saved));
+  let app;
+  const open = async () => {
+    app = await createApp({ dataFile, partyCode });
     await new Promise(done => app.listen(0, done));
-    const call = async (method, path, body, code = 'mouse', token = '') => {
-      const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
-        method, headers: { 'content-type': 'application/json', 'x-party-code': code, 'x-person-token': token }, body: body && JSON.stringify(body),
-      });
-      return [res.status, await res.json()];
-    };
-    return { app, call };
   };
-  let { app, call } = await start();
+  await open();
   t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
+  const call = async (method, path, body, token = '', code = partyCode || '') => {
+    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
+      method, headers: { 'content-type': 'application/json', 'x-party-code': code, 'x-person-token': token }, body: body && JSON.stringify(body),
+    });
+    return [res.status, await res.json()];
+  };
+  return { dataFile, call, close: () => app.close(), restart: async () => { app.close(); await open(); } };
+}
 
-  assert.equal((await call('GET', 'state', undefined, 'wrong'))[0], 401);
-  const trip = { name: 'Sam', start: '2027-03-01', end: '2027-03-05' };
-  const [, joined] = await call('POST', 'people', trip);
-  assert.equal((await call('POST', 'people', { ...trip, name: 'sam' }))[0], 409);
-  assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', end: '2027-02-01' }))[0], 400);
-  assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', end: '2027-02-30' }))[0], 400);
-  const pin = (value, create) => call('POST', 'pin', { personId: joined.added, pin: value, create });
-  assert.equal((await pin('1234', false))[0], 409);
-  assert.equal((await pin('12345', true))[0], 400);
-  const [, { token }] = await pin('1234', true);
-  const mine = (method, path, body) => call(method, path, body, 'mouse', token);
-  assert.equal((await pin('9999', true))[0], 409, 'a set PIN cannot be replaced');
+// Joins with a new family and returns { id, family, token }.
+async function found(call, name, newFamily, pin = '1234', more = {}) {
+  const [status, r] = await call('POST', 'people', { ...trip, name, newFamily, pin, ...more });
+  assert.equal(status, 200, r.error);
+  return { id: r.added, family: r.people.find(p => p.id === r.added).family, token: r.token };
+}
 
-  // Someone else's token, or none, changes nothing.
-  const [, bo] = await call('POST', 'people', { ...trip, name: 'Bo' });
-  const [, { token: boToken }] = await call('POST', 'pin', { personId: bo.added, pin: '5678', create: true });
-  for (const other of ['', 'nonsense', boToken]) {
-    assert.equal((await call('PUT', 'votes', { personId: joined.added, restaurantId: 'space-220', value: 1 }, 'mouse', other))[0], 403);
-    assert.equal((await call('PUT', `people/${joined.added}`, { ...trip, name: 'X' }, 'mouse', other))[0], 403);
-    assert.equal((await call('DELETE', `people/${joined.added}`, undefined, 'mouse', other))[0], 403);
-  }
-  assert.equal((await call('DELETE', `people/${bo.added}`, undefined, 'mouse', boToken))[0], 200);
+test('the first member creates the family PIN, and joining takes it', async t => {
+  const { call } = await start(t, null, 'mouse');
+  assert.equal((await call('GET', 'state', undefined, '', 'wrong'))[0], 401);
+  const add = (body, token) => call('POST', 'people', { ...trip, ...body }, token);
+
+  // Nothing is left behind when something is wrong.
+  for (const [body, status] of [
+    [{ name: 'Sam' }, 400],
+    [{ name: 'Sam', newFamily: 'Smith' }, 400],
+    [{ name: 'Sam', newFamily: 'Smith', pin: '12345' }, 400],
+    [{ name: 'Sam', newFamily: ' ', pin: '1234' }, 400],
+    [{ name: 'Sam', newFamily: 'Smith', pin: '1234', end: '2027-02-01' }, 400],
+    [{ name: 'Sam', newFamily: 'Smith', pin: '1234', end: '2027-02-30' }, 400],
+    [{ name: 'Sam', newFamily: 'Smith', pin: '1234', age: 'teen' }, 400],
+    [{ name: 'Sam', family: 'nope', pin: '1234' }, 404],
+  ]) assert.equal((await add(body))[0], status, JSON.stringify(body));
+  let [, state] = await call('GET', 'state');
+  assert.deepEqual([state.people, state.families, state.hasPin], [[], [], []]);
+
+  const sam = await found(call, 'Sam', 'Smith');
+  assert.equal((await add({ name: 'sam', newFamily: 'Other', pin: '1234' }))[0], 409);
+  assert.equal((await add({ name: 'Cy', newFamily: 'smith', pin: '1234' }))[0], 409);
+
+  // Joining: no PIN, a wrong one, or trying to replace it all fail and add nobody.
+  assert.equal((await add({ name: 'Kit', family: sam.family }))[0], 400);
+  assert.equal((await add({ name: 'Kit', family: sam.family, pin: '0000' }))[0], 403);
+  assert.equal((await add({ name: 'Kit', family: sam.family, pin: '9999', create: true }))[0], 409);
+  assert.equal((await add({ name: 'Kit', family: sam.family }, 'nonsense'))[0], 400);
+  [, state] = await call('GET', 'state');
+  assert.deepEqual(state.people.map(p => p.name), ['Sam']);
+
+  const [, kit] = await add({ name: 'Kit', age: 'kid', family: sam.family, pin: '1234' });
+  assert.ok(kit.token);
+  const [ok, lily] = await add({ name: 'Lily', family: sam.family }, sam.token);
+  assert.equal(ok, 200, 'a phone already signed in to the family needs no PIN');
+  assert.equal(lily.token, undefined);
 
   // Nothing secret reaches the page.
-  const [, visible] = await call('GET', 'state');
-  assert.deepEqual(visible.hasPin, [joined.added]);
-  assert.equal(visible.pins, undefined);
-  assert.equal(visible.sessions, undefined);
+  assert.deepEqual(lily.hasPin, [sam.family]);
+  assert.equal(lily.pins, undefined);
+  assert.equal(lily.sessions, undefined);
+});
 
-  const vote = { personId: joined.added, restaurantId: 'space-220', value: 3, meals: ['dinner'] };
-  assert.equal((await mine('PUT', 'votes', vote))[0], 200);
-  assert.equal((await mine('PUT', 'votes', { ...vote, value: 9 }))[0], 400);
-  assert.equal((await mine('PUT', 'votes', { ...vote, meals: ['breakfast'] }))[0], 400);
+test('a family acts for its own members and nobody else', async t => {
+  const { call } = await start(t);
+  const sam = await found(call, 'Sam', 'Smith');
+  const bo = await found(call, 'Bo', 'Jones', '5678');
+  const [, { added: kit }] = await call('POST', 'people', { ...trip, name: 'Kit', family: sam.family }, sam.token);
+  const vote = (personId, token, more) => call('PUT', 'votes', { personId, restaurantId: 'space-220', value: 3, meals: ['dinner'], ...more }, token);
 
-  // Lunch picks saved before lunch was dropped are cleaned up on start.
-  app.close();
-  const saved = JSON.parse(await readFile(dataFile, 'utf8'));
-  saved.meals[joined.added]['jaleo'] = ['lunch'];
-  saved.meals[joined.added]['the-plaza-restaurant'] = ['breakfast'];
-  saved.custom.push({ id: 'c1', name: 'Lunch spot', area: 'x', meals: ['lunch'] }, { id: 'c2', name: 'Both', area: 'x', meals: ['lunch', 'dinner'] });
-  saved.maxPerDay = 3;
-  Object.assign(saved.people[0], { plan: 'table', credits: 6 });
-  await writeFile(dataFile, JSON.stringify(saved));
-  ({ app, call } = await start());
-  const [, state] = await call('GET', 'state');
-  assert.equal(state.votes[joined.added]['space-220'], 3);
-  assert.deepEqual(state.meals[joined.added]['space-220'], ['dinner']);
-  assert.equal(state.meals[joined.added].jaleo, undefined);
-  assert.equal(state.meals[joined.added]['the-plaza-restaurant'], undefined);
-  assert.deepEqual(state.custom.map(r => [r.id, r.meals]), [['c2', ['dinner']]]);
-  assert.equal(state.maxPerDay, 2);
-  assert.deepEqual(state.families, [{ id: state.people[0].family, name: "Sam's family", adult: 6, kid: 0 }]);
-  assert.equal('plan' in state.people[0] || 'credits' in state.people[0], false);
-  assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));
+  assert.equal((await vote(sam.id, sam.token))[0], 200);
+  assert.equal((await vote(kit, sam.token))[0], 200);
+  assert.equal((await vote(sam.id, sam.token, { value: 9 }))[0], 400);
+  assert.equal((await vote(sam.id, sam.token, { meals: ['breakfast'] }))[0], 400);
+  for (const token of ['', 'nonsense', bo.token]) {
+    assert.equal((await vote(kit, token))[0], 403);
+    assert.equal((await call('PUT', `people/${kit}`, { ...trip, name: 'X' }, token))[0], 403);
+    assert.equal((await call('DELETE', `people/${kit}`, undefined, token))[0], 403);
+    assert.equal((await call('PUT', `families/${sam.family}`, { name: 'X', adult: 1, kid: 1 }, token))[0], 403);
+  }
 
-  // Signed-in phones survive a restart, the PIN still works, and guessing is cut off.
-  assert.equal((await call('PUT', 'votes', vote, 'mouse', token))[0], 200);
-  assert.equal((await pin('1234', false))[0], 200);
-  for (let i = 0; i < 5; i++) assert.equal((await pin('0000', false))[0], 403);
-  assert.equal((await pin('1234', false))[0], 429);
+  const credits = body => call('PUT', `families/${sam.family}`, { name: 'Smith', adult: 8, kid: 4, ...body }, sam.token);
+  for (const adult of [-1, 1.5, 1000, '5', null]) assert.equal((await credits({ adult }))[0], 400, String(adult));
+  assert.equal((await credits({ name: 'jones' }))[0], 409);
+  assert.deepEqual((await credits())[1].families[0], { id: sam.family, name: 'Smith', adult: 8, kid: 4 });
 
-  // The host can clear a forgotten PIN without losing votes.
-  app.close();
-  await promisify(execFile)(process.execPath, [new URL('../reset-pin.js', import.meta.url).pathname, 'sam'], { env: { ...process.env, DATA_FILE: dataFile } });
-  ({ app, call } = await start());
-  assert.equal((await call('PUT', 'votes', vote, 'mouse', token))[0], 403);
+  // Moving to another family takes that family's PIN, and gives access there instead.
+  const move = body => call('PUT', `people/${kit}`, { ...trip, name: 'Kit', ...body }, sam.token);
+  assert.equal((await move({}))[1].people.find(p => p.id === kit).family, sam.family);
+  assert.equal((await move({ family: bo.family, pin: '1234' }))[0], 403);
+  const [, moved] = await move({ family: bo.family, pin: '5678' });
+  assert.equal(moved.people.find(p => p.id === kit).family, bo.family);
+  assert.equal(moved.votes[kit]['space-220'], 3);
+  assert.equal((await vote(kit, sam.token))[0], 403);
+  assert.equal((await vote(kit, moved.token))[0], 200);
+
+  // An empty family goes away, along with its PIN.
+  const [, after] = await call('DELETE', `people/${sam.id}`, undefined, sam.token);
+  assert.deepEqual(after.families.map(f => f.name), ['Jones']);
+  assert.deepEqual(after.hasPin, [bo.family]);
+});
+
+test('sign-ins survive a restart, guessing is cut off, and the host can clear a PIN', async t => {
+  const { call, restart, close, dataFile } = await start(t);
+  const sam = await found(call, 'Sam', 'Smith');
+  const vote = token => call('PUT', 'votes', { personId: sam.id, restaurantId: 'space-220', value: 3 }, token);
+  const pin = (value, create = false) => call('POST', 'pin', { familyId: sam.family, pin: value, create });
+  assert.equal((await vote(sam.token))[0], 200);
+  await restart();
+  assert.equal((await vote(sam.token))[0], 200);
+  assert.equal((await vote((await pin('1234'))[1].token))[0], 200);
+  assert.equal((await pin('9999', true))[0], 409, 'a set PIN cannot be replaced');
+  for (let i = 0; i < 5; i++) assert.equal((await pin('0000'))[0], 403);
+  assert.equal((await pin('1234'))[0], 429);
+  assert.equal((await call('POST', 'people', { ...trip, name: 'Bo', family: sam.family, pin: '1234' }))[0], 429, 'joining is cut off too');
+
+  close();
+  await promisify(execFile)(process.execPath, [new URL('../reset-pin.js', import.meta.url).pathname, 'smith'], { env: { ...process.env, DATA_FILE: dataFile } });
+  await restart();
+  assert.equal((await vote(sam.token))[0], 403);
+  assert.equal((await pin('4321'))[0], 409);
   const [status, again] = await pin('4321', true);
   assert.equal(status, 200);
-  assert.equal(again.votes[joined.added]['space-220'], 3);
+  assert.equal(again.votes[sam.id]['space-220'], 3);
+});
+
+test('data saved when PINs belonged to each person carries over', async t => {
+  const hashed = pin => ({ salt: 'ab', hash: scryptSync(pin, 'ab', 32).toString('hex') });
+  const session = token => [createHash('sha256').update(token).digest('hex')];
+  const { call, restart } = await start(t, {
+    people: [
+      { id: 'sam', name: 'Sam', ...trip, family: 'f' }, { id: 'mia', name: 'Mia', ...trip, family: 'f' }, { id: 'kit', name: 'Kit', ...trip, family: 'f', age: 'kid' },
+      { id: 'bo', name: 'Bo', ...trip, plan: 'table', credits: 6 }, { id: 'cy', name: 'Cy', ...trip },
+    ],
+    families: [{ id: 'f', name: 'Smith', adult: 8, kid: 4 }],
+    pins: { sam: hashed('1111'), mia: hashed('2222'), bo: hashed('3333') },
+    sessions: { sam: session('samphone'), mia: session('miaphone'), bo: session('bophone') },
+    votes: { sam: { 'space-220': 3, jaleo: 1 } },
+    meals: { sam: { 'space-220': ['dinner'], jaleo: ['lunch'], 'the-plaza-restaurant': ['breakfast'] } },
+    custom: [{ id: 'c1', name: 'Lunch spot', area: 'x', meals: ['lunch'] }, { id: 'c2', name: 'Both', area: 'x', meals: ['lunch', 'dinner'], addedBy: 'mia' }],
+    maxPerDay: 3,
+  });
+  const [, state] = await call('GET', 'state');
+  assert.deepEqual(state.families.map(f => [f.name, f.adult, f.kid]), [['Smith', 8, 4], ["Bo's family", 6, 0], ["Cy's family", 0, 0]]);
+  assert.ok(state.people.every(p => !('plan' in p) && !('credits' in p)));
+  await restart();
+  assert.deepEqual((await call('GET', 'state'))[1].families, state.families, 'new families keep their ids');
+
+  const vote = (personId, token) => call('PUT', 'votes', { personId, restaurantId: 'space-220', value: 3 }, token);
+  for (const token of ['samphone', 'miaphone']) assert.equal((await vote('kit', token))[0], 200, 'signed-in phones stay signed in');
+  assert.equal((await vote('bo', 'bophone'))[0], 200);
+  assert.equal((await vote('bo', 'samphone'))[0], 403);
+  const pin = (familyId, value, create = false) => call('POST', 'pin', { familyId, pin: value, create });
+  assert.equal((await pin('f', '1111'))[0], 200);
+  assert.equal((await pin('f', '2222'))[0], 200);
+  assert.equal((await pin('f', '3333'))[0], 403);
+  assert.equal((await pin(state.families[1].id, '3333'))[0], 200);
+  assert.equal((await pin(state.families[2].id, '4444', true))[0], 200, 'nobody had a PIN, so the first one in creates it');
+
+  // Meals the party no longer books, or the place doesn't serve, are dropped.
+  assert.equal(state.votes.sam['space-220'], 3);
+  assert.deepEqual(state.meals.sam, { 'space-220': ['dinner'] });
+  assert.deepEqual(state.custom.map(r => [r.id, r.meals]), [['c2', ['dinner']]]);
+  assert.equal(state.maxPerDay, 2);
+  assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));
 });
 
 test('every listed restaurant links to its menu, except the walk around EPCOT', async () => {
@@ -101,64 +190,42 @@ test('every listed restaurant links to its menu, except the walk around EPCOT', 
   assert.equal(new Set(list.map(r => r.menu)).size, list.length, 'two places share a link');
 });
 
-test('an added restaurant can carry a menu link, but only a web address', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
-  const app = await createApp({ dataFile: join(dir, 'party.json') });
-  await new Promise(done => app.listen(0, done));
-  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
-  let n = 0, token = '';
-  const post = (path, body) => fetch(`http://localhost:${app.address().port}/api/${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-person-token': token }, body: JSON.stringify(body),
-  });
-  const add = async menu => {
-    const res = await post('restaurants', { name: `Place ${n++}`, area: 'x', meals: ['dinner'], menu });
-    return [res.status, (await res.json()).custom?.at(-1).menu];
+test('an added restaurant can carry a menu link and a credit cost, both checked', async t => {
+  const { call } = await start(t);
+  const sam = await found(call, 'Sam', 'Smith');
+  let n = 0;
+  const add = async (more, token = sam.token) => {
+    const [status, r] = await call('POST', 'restaurants', { name: `Place ${n++}`, area: 'x', meals: ['breakfast', 'dinner'], personId: sam.id, ...more }, token);
+    return [status, r.custom?.at(-1)];
   };
-  assert.equal((await add(undefined))[0], 403, 'adding needs a sign-in');
-  const { added } = await (await post('people', { name: 'Sam', start: '2027-03-01', end: '2027-03-05' })).json();
-  ({ token } = await (await post('pin', { personId: added, pin: '1234', create: true })).json());
-  assert.deepEqual(await add(undefined), [200, undefined]);
-  assert.deepEqual(await add(''), [200, undefined]);
-  assert.deepEqual(await add('https://example.com/menu?x=1'), [200, 'https://example.com/menu?x=1']);
-  assert.deepEqual(await add('example.com/menu'), [200, 'https://example.com/menu']);
-  assert.deepEqual(await add('example.com:8080/menu'), [200, 'https://example.com:8080/menu']);
-  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'just words', 'menu', 'https://a@example.com', 5]) {
-    assert.equal((await add(bad))[0], 400, String(bad));
+  assert.equal((await add({}, ''))[0], 403, 'adding needs a sign-in');
+  for (const [menu, saved] of [[undefined], [''], ['https://example.com/menu?x=1', 'https://example.com/menu?x=1'], ['example.com/menu', 'https://example.com/menu'], ['example.com:8080/menu', 'https://example.com:8080/menu']]) {
+    const [status, place] = await add({ menu });
+    assert.deepEqual([status, place.menu], [200, saved]);
   }
+  for (const menu of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'just words', 'menu', 'https://a@example.com', 5]) {
+    assert.equal((await add({ menu }))[0], 400, String(menu));
+  }
+  assert.equal((await add({ credits: 3 }))[0], 400);
+  assert.deepEqual((await add({ credits: 0 }))[1].credits, { breakfast: 0, dinner: 0 });
+  assert.equal((await add({ credits: '' }))[1].credits, undefined);
 });
 
-test('only the person who added a place can edit or delete it', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
-  const app = await createApp({ dataFile: join(dir, 'party.json') });
-  await new Promise(done => app.listen(0, done));
-  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
-  const call = async (method, path, body, token = '') => {
-    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
-      method, headers: { 'content-type': 'application/json', 'x-person-token': token }, body: body && JSON.stringify(body),
-    });
-    return [res.status, await res.json()];
-  };
-  const join1 = async name => {
-    const [, { added }] = await call('POST', 'people', { name, start: '2027-03-01', end: '2027-03-05' });
-    const [, { token }] = await call('POST', 'pin', { personId: added, pin: '1234', create: true });
-    return { id: added, token };
-  };
-  const sam = await join1('Sam'), bo = await join1('Bo');
+test('only the family of whoever added a place can edit or delete it', async t => {
+  const { call } = await start(t);
+  const sam = await found(call, 'Sam', 'Smith'), bo = await found(call, 'Bo', 'Jones');
   const spot = { name: 'Pizza Place', area: 'Kissimmee', menu: 'example.com', meals: ['breakfast', 'dinner'] };
-  const [, { custom: [{ id }] }] = await call('POST', 'restaurants', spot, bo.token);
-  await call('POST', 'restaurants', { ...spot, name: 'Other', addedBy: bo.id }, sam.token);
+  assert.equal((await call('POST', 'restaurants', { ...spot, personId: sam.id }, bo.token))[0], 403);
+  const [, { custom: [{ id }] }] = await call('POST', 'restaurants', { ...spot, personId: bo.id }, bo.token);
+  await call('POST', 'restaurants', { ...spot, name: 'Other', personId: sam.id }, sam.token);
   const vote = (who, meals) => call('PUT', 'votes', { personId: who.id, restaurantId: id, value: 3, meals }, who.token);
   await vote(sam, ['breakfast']);
   await vote(bo, ['dinner']);
 
-  for (const token of ['', 'nonsense']) {
-    assert.equal((await call('PUT', `restaurants/${id}`, spot, token))[0], 403);
-    assert.equal((await call('DELETE', `restaurants/${id}`, undefined, token))[0], 403);
+  for (const [token, status] of [['', 403], ['nonsense', 403], [sam.token, 400]]) {
+    assert.equal((await call('PUT', `restaurants/${id}`, spot, token))[0], status);
+    assert.equal((await call('DELETE', `restaurants/${id}`, undefined, token))[0], status);
   }
-  assert.equal((await call('PUT', `restaurants/${id}`, { ...spot, name: 'Mine' }, sam.token))[0], 400);
-  assert.equal((await call('DELETE', `restaurants/${id}`, undefined, sam.token))[0], 400);
-  const [, { custom }] = await call('GET', 'state');
-  assert.deepEqual(custom.map(c => [c.name, c.addedBy]), [['Pizza Place', bo.id], ['Other', sam.id]]);
   assert.equal((await call('PUT', 'restaurants/space-220', { ...spot, name: 'X' }, bo.token))[0], 404);
   assert.equal((await call('DELETE', 'restaurants/space-220', undefined, bo.token))[0], 404);
 
@@ -178,78 +245,4 @@ test('only the person who added a place can edit or delete it', async t => {
   assert.deepEqual(after.custom.map(r => r.name), ['Other']);
   assert.equal(JSON.stringify([after.votes, after.meals]).includes(id), false);
   assert.equal((await call('DELETE', `restaurants/${id}`, undefined, bo.token))[0], 404);
-});
-
-test('families share credits, and only members change them', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
-  const app = await createApp({ dataFile: join(dir, 'party.json') });
-  await new Promise(done => app.listen(0, done));
-  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
-  let token = '';
-  const call = async (method, path, body) => {
-    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
-      method, headers: { 'content-type': 'application/json', 'x-person-token': token }, body: JSON.stringify(body),
-    });
-    return [res.status, await res.json()];
-  };
-  const trip = { name: 'Sam', start: '2027-03-01', end: '2027-03-05' };
-  const state = async () => (await (await fetch(`http://localhost:${app.address().port}/api/state`)).json());
-  const signIn = async personId => (await call('POST', 'pin', { personId, pin: '1234', create: true }))[1].token;
-  assert.equal((await call('POST', 'people', { ...trip, age: 'teen' }))[0], 400);
-  assert.equal((await call('POST', 'people', { ...trip, family: 'nope' }))[0], 404);
-  assert.equal((await call('POST', 'people', { ...trip, newFamily: ' ' }))[0], 400);
-  assert.equal((await call('POST', 'people', { ...trip, start: 'x', newFamily: 'Smith' }))[0], 400);
-  assert.deepEqual((await state()).families, [], 'a rejected person leaves no family behind');
-
-  const [, made] = await call('POST', 'people', { ...trip, age: 'adult', newFamily: 'Smith' });
-  const family = made.families[0].id;
-  assert.equal((await call('POST', 'people', { ...trip, name: 'Cy', newFamily: 'smith' }))[0], 409);
-  const [, kid] = await call('POST', 'people', { ...trip, name: 'Kit', age: 'kid', family });
-  const [, other] = await call('POST', 'people', { ...trip, name: 'Bo' });
-  const credits = body => call('PUT', `families/${family}`, { name: 'Smith', adult: 8, kid: 4, ...body });
-  assert.equal((await credits())[0], 403);
-  token = await signIn(other.added);
-  assert.equal((await credits())[0], 400, 'not a member');
-  token = await signIn(kid.added);
-  for (const adult of [-1, 1.5, 1000, '5', null]) assert.equal((await credits({ adult }))[0], 400, String(adult));
-  assert.deepEqual((await credits())[1].families, [{ id: family, name: 'Smith', adult: 8, kid: 4 }]);
-
-  // Family members act for each other without a PIN; nobody outside the family can.
-  const voteFor = personId => call('PUT', 'votes', { personId, restaurantId: 'space-220', value: 3 });
-  assert.equal((await voteFor(made.added))[0], 200);
-  assert.equal((await voteFor(other.added))[0], 403);
-  assert.equal((await call('PUT', `people/${other.added}`, { ...trip, name: 'Bo2' }))[0], 403);
-  const kidToken = token;
-  token = await signIn((await call('POST', 'people', { ...trip, name: 'Solo' }))[1].added);
-  assert.equal((await voteFor(kid.added))[0], 403);
-  assert.equal((await voteFor(other.added))[0], 403, 'having no family is not a shared family');
-  token = kidToken;
-
-  // An older page sends no family or age, which must not clear them.
-  const kit = async body => (await call('PUT', `people/${kid.added}`, { ...trip, name: 'Kit', ...body }))[1].people.find(p => p.id === kid.added);
-  assert.deepEqual([(await kit({})).family, (await kit({})).age], [family, 'kid']);
-  assert.equal((await kit({ family: '' })).family, undefined);
-  token = await signIn(made.added);
-  assert.deepEqual((await call('DELETE', `people/${made.added}`))[1].families, [], 'an empty family goes away');
-});
-
-test('an added restaurant can say what it costs in credits', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
-  const app = await createApp({ dataFile: join(dir, 'party.json') });
-  await new Promise(done => app.listen(0, done));
-  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
-  let token = '';
-  const call = async (method, path, body) => {
-    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
-      method, headers: { 'content-type': 'application/json', 'x-person-token': token }, body: JSON.stringify(body),
-    });
-    return [res.status, await res.json()];
-  };
-  const [, { added }] = await call('POST', 'people', { name: 'Sam', start: '2027-03-01', end: '2027-03-05' });
-  ({ token } = (await call('POST', 'pin', { personId: added, pin: '1234', create: true }))[1]);
-  const spot = { name: 'Spot', area: 'x', meals: ['breakfast', 'dinner'] };
-  assert.equal((await call('POST', 'restaurants', { ...spot, credits: 3 }))[0], 400);
-  const [, { custom: [{ id, credits }] }] = await call('POST', 'restaurants', { ...spot, credits: 0 });
-  assert.deepEqual(credits, { breakfast: 0, dinner: 0 });
-  assert.equal((await call('PUT', `restaurants/${id}`, { ...spot, credits: '' }))[1].custom[0].credits, undefined);
 });
