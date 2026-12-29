@@ -97,3 +97,26 @@ test('every listed restaurant links to its menu, except the walk around EPCOT', 
   assert.deepEqual(list.filter(r => !r.menu).map(r => r.id), ['epcot-around-the-world']);
   assert.equal(new Set(list.map(r => r.menu)).size, list.length, 'two places share a link');
 });
+
+test('an added restaurant can carry a menu link, but only a web address', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
+  const app = await createApp({ dataFile: join(dir, 'party.json') });
+  await new Promise(done => app.listen(0, done));
+  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
+  let n = 0;
+  const add = async menu => {
+    const res = await fetch(`http://localhost:${app.address().port}/api/restaurants`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `Place ${n++}`, area: 'x', meals: ['dinner'], menu }),
+    });
+    return [res.status, (await res.json()).custom?.at(-1).menu];
+  };
+  assert.deepEqual(await add(undefined), [200, undefined]);
+  assert.deepEqual(await add(''), [200, undefined]);
+  assert.deepEqual(await add('https://example.com/menu?x=1'), [200, 'https://example.com/menu?x=1']);
+  assert.deepEqual(await add('example.com/menu'), [200, 'https://example.com/menu']);
+  assert.deepEqual(await add('example.com:8080/menu'), [200, 'https://example.com:8080/menu']);
+  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'just words', 'menu', 'https://a@example.com', 5]) {
+    assert.equal((await add(bad))[0], 400, String(bad));
+  }
+});

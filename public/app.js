@@ -128,7 +128,7 @@ const placeOf = r => r.resort || r.area;
 // A restaurant's name and details, with a link to its menu when there is one.
 const heading = (r, details) => el('div', { className: 'heading' },
   el('div', {}, el('strong', {}, r.name), el('small', {}, details)),
-  r.menu ? el('a', { href: r.menu, target: '_blank', rel: 'noopener noreferrer', className: 'menu', ariaLabel: `Menu for ${r.name}, opens Disney's site` }, 'Menu') : null);
+  r.menu ? el('a', { href: r.menu, target: '_blank', rel: 'noopener noreferrer', className: 'menu', ariaLabel: `Menu for ${r.name}, opens in a new tab` }, 'Menu') : null);
 const current = () => state?.people.find(p => p.id === me);
 
 function render() {
@@ -375,6 +375,7 @@ $('#add-form').onsubmit = async event => {
   const added = await change('POST', 'restaurants', {
     name: form.elements.name.value,
     area: form.elements.area.value,
+    menu: form.elements.menu.value.trim(),
     meals: MEALS.filter(m => form.elements[m].checked),
   });
   if (added) form.reset();

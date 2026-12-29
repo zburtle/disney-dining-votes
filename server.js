@@ -55,6 +55,16 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (!s || s.length > max) fail(400, `${label} must be 1 to ${max} characters.`);
     return s;
   };
+  // Web addresses only: a "javascript:" link would run in everyone's browser.
+  const webLink = value => {
+    if (value === undefined || value === '') return undefined;
+    const s = text(value, 'Menu link', 500);
+    try {
+      const url = new URL(/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s) ? s : `https://${s}`);
+      if (/^https?:$/.test(url.protocol) && url.hostname.includes('.') && !url.username) return url.href;
+    } catch { /* not an address */ }
+    return fail(400, "That menu link isn't a web address.");
+  };
   const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
     !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
   const person = (body, id) => {
@@ -152,7 +162,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
       const meals = MEALS.filter(m => Array.isArray(body.meals) && body.meals.includes(m));
       if (!meals.length) fail(400, 'Choose at least one meal.');
       if (state().restaurants.some(r => r.name.toLowerCase() === name.toLowerCase())) fail(409, 'Already listed.');
-      data.custom.push({ id: `custom-${randomUUID()}`, name, area: text(body.area, 'Area', 30), meals });
+      data.custom.push({ id: `custom-${randomUUID()}`, name, area: text(body.area, 'Area', 30), menu: webLink(body.menu), meals });
     } else if (method === 'PUT' && kind === 'settings') {
       if (![1, 2].includes(body.maxPerDay)) fail(400, 'Choose 1 or 2.');
       data.maxPerDay = body.maxPerDay;
