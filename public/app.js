@@ -538,8 +538,15 @@ $('#person-form').elements.family.onchange = event => {
 $('#family-form').onsubmit = async event => {
   event.preventDefault();
   const { name, adult, kid } = event.target.elements;
-  if (await change('PUT', `families/${current().family}`, { name: name.value, adult: Number(adult.value), kid: Number(kid.value) })) {
+  const before = state.families.find(f => f.id === family);
+  const credits = { adult: Number(adult.value), kid: Number(kid.value) };
+  if (await change('PUT', `families/${family}`, { name: name.value, ...credits })) {
     document.activeElement.blur();
+    $('#family-save').textContent = 'Saved';
+    setTimeout(() => { $('#family-save').textContent = 'Save'; }, 2000);
+    // New credits are best seen against the plan; a new name is already on screen.
+    if (credits.adult === before.adult && credits.kid === before.kid) return;
+    if (!credits.adult && !credits.kid) return;
     view = 'plan';
     render();
     $('#credits').open = true;

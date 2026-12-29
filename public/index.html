@@ -66,7 +66,7 @@
         </form>
         <form id="family-form" class="card" hidden>
           <div>
-            <h2>Your family's dining credits</h2>
+            <h2>Your family</h2>
             <small id="family-members"></small>
           </div>
           <label>Family name <input name="name" maxlength="60" required autocomplete="off"></label>
@@ -74,8 +74,8 @@
             <label>Adult credits <input name="adult" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
             <label>Kids credits <input name="kid" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
           </div>
-          <small>Table-service credits for the whole trip, added up for everyone in the family.</small>
-          <button class="primary">Save credits</button>
+          <small>Table-service dining credits for the whole trip, added up for everyone in the family.</small>
+          <button class="primary" id="family-save">Save</button>
           <button type="button" id="add-kid" hidden>Add a kid to this family</button>
         </form>
       </div>
