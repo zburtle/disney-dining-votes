@@ -120,3 +120,52 @@ test('an added restaurant can carry a menu link, but only a web address', async 
     assert.equal((await add(bad))[0], 400, String(bad));
   }
 });
+
+test('added places can be edited and deleted by anyone signed in, built-in ones cannot', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
+  const app = await createApp({ dataFile: join(dir, 'party.json') });
+  await new Promise(done => app.listen(0, done));
+  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
+  const call = async (method, path, body, token = '') => {
+    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
+      method, headers: { 'content-type': 'application/json', 'x-person-token': token }, body: body && JSON.stringify(body),
+    });
+    return [res.status, await res.json()];
+  };
+  const join1 = async name => {
+    const [, { added }] = await call('POST', 'people', { name, start: '2027-03-01', end: '2027-03-05' });
+    const [, { token }] = await call('POST', 'pin', { personId: added, pin: '1234', create: true });
+    return { id: added, token };
+  };
+  const sam = await join1('Sam'), bo = await join1('Bo');
+  const spot = { name: 'Pizza Place', area: 'Kissimmee', menu: 'example.com', meals: ['breakfast', 'dinner'] };
+  const [, { custom: [{ id }] }] = await call('POST', 'restaurants', spot);
+  await call('POST', 'restaurants', { ...spot, name: 'Other' });
+  const vote = (who, meals) => call('PUT', 'votes', { personId: who.id, restaurantId: id, value: 3, meals }, who.token);
+  await vote(sam, ['breakfast']);
+  await vote(bo, ['dinner']);
+
+  for (const token of ['', 'nonsense']) {
+    assert.equal((await call('PUT', `restaurants/${id}`, spot, token))[0], 403);
+    assert.equal((await call('DELETE', `restaurants/${id}`, undefined, token))[0], 403);
+  }
+  assert.equal((await call('PUT', 'restaurants/space-220', { ...spot, name: 'X' }, bo.token))[0], 404);
+  assert.equal((await call('DELETE', 'restaurants/space-220', undefined, bo.token))[0], 404);
+
+  const put = body => call('PUT', `restaurants/${id}`, { ...spot, ...body }, bo.token);
+  assert.equal((await put({ name: 'other' }))[0], 409);
+  assert.equal((await put({ name: 'Space 220' }))[0], 409);
+  assert.equal((await put({ meals: [] }))[0], 400);
+  assert.equal((await put({ menu: 'javascript:alert(1)' }))[0], 400);
+  const [status, edited] = await put({ name: 'pizza place', menu: '', meals: ['dinner'] });
+  assert.equal(status, 200);
+  assert.deepEqual(edited.custom[0], { id, name: 'pizza place', area: 'Kissimmee', meals: ['dinner'] });
+  assert.equal(edited.votes[sam.id][id], 3, 'votes survive an edit');
+  assert.equal(edited.meals[sam.id][id], undefined, 'a meal no longer served is dropped');
+  assert.deepEqual(edited.meals[bo.id][id], ['dinner']);
+
+  const [, after] = await call('DELETE', `restaurants/${id}`, undefined, bo.token);
+  assert.deepEqual(after.custom.map(r => r.name), ['Other']);
+  assert.equal(JSON.stringify([after.votes, after.meals]).includes(id), false);
+  assert.equal((await call('DELETE', `restaurants/${id}`, undefined, bo.token))[0], 404);
+});

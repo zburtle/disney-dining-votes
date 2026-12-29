@@ -25,13 +25,16 @@ export async function createApp({ dataFile, partyCode = '' }) {
   // Drop anything saved for a meal the party no longer books or the restaurant no longer serves.
   const booked = list => list.filter(m => MEALS.includes(m));
   data.custom = data.custom.map(r => ({ ...r, meals: booked(r.meals) })).filter(r => r.meals.length);
-  for (const mine of Object.values(data.meals)) {
-    for (const id of Object.keys(mine)) {
-      const served = [...seed, ...data.custom].find(r => r.id === id)?.meals || [];
-      mine[id] = mine[id].filter(m => served.includes(m));
-      if (!mine[id].length) delete mine[id];
+  const dropUnservedMeals = () => {
+    for (const mine of Object.values(data.meals)) {
+      for (const id of Object.keys(mine)) {
+        const served = [...seed, ...data.custom].find(r => r.id === id)?.meals || [];
+        mine[id] = mine[id].filter(m => served.includes(m));
+        if (!mine[id].length) delete mine[id];
+      }
     }
-  }
+  };
+  dropUnservedMeals();
   data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });
 
@@ -78,6 +81,15 @@ export async function createApp({ dataFile, partyCode = '' }) {
     }
     return { id, name, start, end };
   };
+  const place = (body, id) => {
+    const name = text(body.name, 'Name', 60);
+    const meals = MEALS.filter(m => Array.isArray(body.meals) && body.meals.includes(m));
+    if (!meals.length) fail(400, 'Choose at least one meal.');
+    if (state().restaurants.some(r => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) fail(409, 'Already listed.');
+    return { id, name, area: text(body.area, 'Area', 30), menu: webLink(body.menu), meals };
+  };
+  // Only places people added; the built-in list can't be changed from the app.
+  const findPlace = id => data.custom.find(r => r.id === id) || fail(404, "That place was deleted or can't be changed.");
   const findPerson = id => data.people.find(p => p.id === id) || fail(404, 'That person was removed.');
 
   const digest = s => createHash('sha256').update(s).digest();
@@ -110,11 +122,13 @@ export async function createApp({ dataFile, partyCode = '' }) {
     return token;
   }
 
+  const signedInAs = (personId, token) => token && data.sessions[personId]?.includes(digest(token).toString('hex'));
   function authorize(personId, token) {
     findPerson(personId);
-    if (!token || !data.sessions[personId]?.includes(digest(token).toString('hex'))) {
-      fail(403, 'Pick your name and enter your PIN first.');
-    }
+    if (!signedInAs(personId, token)) fail(403, 'Pick your name and enter your PIN first.');
+  }
+  function authorizeAnyone(token) {
+    if (!data.people.some(p => signedInAs(p.id, token))) fail(403, 'Pick your name and enter your PIN first.');
   }
 
   async function api(method, path, body, token) {
@@ -158,11 +172,16 @@ export async function createApp({ dataFile, partyCode = '' }) {
       else delete mine[body.restaurantId];
     } else if (method === 'POST' && kind === 'restaurants') {
       if (data.custom.length >= 100) fail(400, 'Too many added restaurants.');
-      const name = text(body.name, 'Name', 60);
-      const meals = MEALS.filter(m => Array.isArray(body.meals) && body.meals.includes(m));
-      if (!meals.length) fail(400, 'Choose at least one meal.');
-      if (state().restaurants.some(r => r.name.toLowerCase() === name.toLowerCase())) fail(409, 'Already listed.');
-      data.custom.push({ id: `custom-${randomUUID()}`, name, area: text(body.area, 'Area', 30), menu: webLink(body.menu), meals });
+      data.custom.push(place(body, `custom-${randomUUID()}`));
+    } else if (method === 'PUT' && kind === 'restaurants') {
+      authorizeAnyone(token);
+      Object.assign(findPlace(id), place(body, id));
+      dropUnservedMeals();
+    } else if (method === 'DELETE' && kind === 'restaurants') {
+      authorizeAnyone(token);
+      findPlace(id);
+      data.custom = data.custom.filter(r => r.id !== id);
+      for (const mine of [...Object.values(data.votes), ...Object.values(data.meals)]) delete mine[id];
     } else if (method === 'PUT' && kind === 'settings') {
       if (![1, 2].includes(body.maxPerDay)) fail(400, 'Choose 1 or 2.');
       data.maxPerDay = body.maxPerDay;

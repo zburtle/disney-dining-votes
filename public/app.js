@@ -177,6 +177,7 @@ function startEditing() {
 
 function renderVote() {
   const areas = ['All', 'My picks', ...new Set(state.restaurants.map(r => r.area))];
+  if (!areas.includes(area)) area = 'All'; // its last place was moved or deleted
   $('#areas').replaceChildren(...areas.map(a => el('button', {
     className: a === area ? 'chip on' : 'chip',
     onclick: () => { area = a; order = null; renderVote(); },
@@ -222,6 +223,11 @@ function renderVote() {
       }, meal)))));
   };
 
+  const added = new Set(state.custom.map(r => r.id));
+  const manage = r => el('div', { className: 'manage' },
+    el('button', { ariaLabel: `Edit ${r.name}`, onclick: () => editPlace(r) }, 'Edit'),
+    el('button', { className: 'danger', ariaLabel: `Delete ${r.name}`, onclick: () => deletePlace(r) }, 'Delete'));
+
   $('#restaurants').replaceChildren(...rows.map(r => el('li', { className: 'card' },
     el('div', {},
       heading(r, `${placeOf(r)} · ${r.meals.join(', ')}`),
@@ -230,7 +236,8 @@ function renderVote() {
           v[r.id] === MUST ? icon('heart') : null, [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
     el('div', {},
       el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')),
-      mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null))));
+      mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null),
+    me && added.has(r.id) ? manage(r) : null)));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
 }
 
@@ -369,17 +376,46 @@ $('#remove').onclick = async () => {
   if (await change('DELETE', `people/${me}`)) { $('#person-form').reset(); render(); }
 };
 
+const placeFrom = form => ({
+  name: form.elements.name.value,
+  area: form.elements.area.value,
+  menu: form.elements.menu.value.trim(),
+  meals: MEALS.filter(m => form.elements[m].checked),
+});
+
 $('#add-form').onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
-  const added = await change('POST', 'restaurants', {
-    name: form.elements.name.value,
-    area: form.elements.area.value,
-    menu: form.elements.menu.value.trim(),
-    meals: MEALS.filter(m => form.elements[m].checked),
-  });
-  if (added) form.reset();
+  if (await change('POST', 'restaurants', placeFrom(form))) form.reset();
 };
+
+$('#edit-title').after(...[...document.querySelectorAll('#add-form > label, #add-form > fieldset')].map(field => field.cloneNode(true)));
+let editingPlace = '';
+
+function editPlace(r) {
+  editingPlace = r.id;
+  const { elements } = $('#edit-form');
+  for (const key of ['name', 'area', 'menu']) elements[key].value = r[key] || '';
+  for (const meal of MEALS) elements[meal].checked = r.meals.includes(meal);
+  $('#edit-error').textContent = '';
+  $('#edit-place').showModal();
+}
+
+$('#edit-cancel').onclick = () => $('#edit-place').close();
+$('#edit-form').onsubmit = async event => {
+  event.preventDefault();
+  const saved = await change('PUT', `restaurants/${editingPlace}`, placeFrom(event.target));
+  if (saved || !me) { $('#edit-place').close(); return; }
+  // The usual message would sit behind the dialog.
+  $('#edit-error').textContent = $('#message').textContent;
+  show('');
+};
+
+function deletePlace(r) {
+  const votes = Object.values(state.votes).filter(v => v[r.id]).length;
+  const warning = votes ? ` This also removes ${votes === 1 ? '1 vote' : `${votes} votes`} for it.` : '';
+  if (confirm(`Delete ${r.name}?${warning}`)) change('DELETE', `restaurants/${r.id}`);
+}
 
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 5000);

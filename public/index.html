@@ -109,6 +109,18 @@
     </form>
   </dialog>
 
+  <dialog id="edit-place" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <h2 id="edit-title">Edit place</h2>
+      <!-- app.js copies the "Add a place" fields here -->
+      <p id="edit-error" role="alert"></p>
+      <div class="votes">
+        <button type="button" id="edit-cancel">Cancel</button>
+        <button class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <nav aria-label="Main"><div>
     <button data-view="join"><span class="icon"><svg><use href="#i-user"/></svg></span>Me</button>
     <button data-view="vote"><span class="icon"><svg><use href="#i-vote"/></svg></span>Vote</button>
