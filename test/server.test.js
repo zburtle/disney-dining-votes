@@ -90,6 +90,11 @@ test('a family acts for its own members and nobody else', async t => {
   assert.equal((await vote(sam.id, sam.token))[0], 200);
   assert.equal((await vote(kit, sam.token))[0], 200);
   assert.equal((await vote(sam.id, sam.token, { value: 9 }))[0], 400);
+  for (const value of [-1, -2]) {
+    const [status, state] = await vote(kit, sam.token, { value });
+    assert.deepEqual([status, state.votes[kit]['space-220'], state.meals[kit]['space-220']], [200, value, undefined], 'no meals on a no');
+  }
+  assert.equal((await vote(kit, sam.token, { value: -3 }))[0], 400);
   assert.equal((await vote(sam.id, sam.token, { meals: ['breakfast'] }))[0], 400);
   for (const token of ['', 'nonsense', bo.token]) {
     assert.equal((await vote(kit, token))[0], 403);

@@ -4,7 +4,7 @@ import { randomUUID, randomBytes, timingSafeEqual, createHash, scryptSync } from
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import seed from './restaurants.js';
-import { MEALS, WANT, MUST, tripDays } from './public/scheduler.js';
+import { MEALS, WANT, MUST, NO, HECK_NO, tripDays } from './public/scheduler.js';
 import { COSTS, AGES } from './public/credits.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -233,14 +233,14 @@ export async function createApp({ dataFile, partyCode = '' }) {
     } else if (method === 'PUT' && kind === 'votes') {
       authorize(body.personId, token);
       const restaurant = state().restaurants.find(r => r.id === body.restaurantId) || fail(404, 'No such restaurant.');
-      if (![0, WANT, MUST].includes(body.value)) fail(400, 'Bad vote.');
+      if (![0, WANT, MUST, NO, HECK_NO].includes(body.value)) fail(400, 'Bad vote.');
       // Which meals they'd go for; none picked means any.
       const picked = body.meals ?? [];
       if (!Array.isArray(picked) || picked.some(m => !restaurant.meals.includes(m))) fail(400, 'That meal is not served there.');
       const meals = restaurant.meals.filter(m => picked.includes(m));
       const mine = (data.votes[body.personId] ||= {});
       const myMeals = (data.meals[body.personId] ||= {});
-      if (body.value && meals.length) myMeals[body.restaurantId] = meals;
+      if (body.value > 0 && meals.length) myMeals[body.restaurantId] = meals;
       else delete myMeals[body.restaurantId];
       if (body.value) mine[body.restaurantId] = body.value;
       else delete mine[body.restaurantId];

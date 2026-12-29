@@ -1,4 +1,4 @@
-import { buildSchedule, formatDay, formatRange, MEALS, WANT, MUST } from './scheduler.js';
+import { buildSchedule, formatDay, formatRange, MEALS, WANT, MUST, NO, HECK_NO, points } from './scheduler.js';
 import { creditText, creditUse } from './credits.js';
 
 const $ = selector => document.querySelector(selector);
@@ -167,6 +167,14 @@ const join = (...parts) => parts.filter(Boolean).join('\u00a0· ');
 const membersOf = f => state.people.filter(p => p.family === f.id);
 const current = () => state?.people.find(p => p.id === me);
 
+let planTimer = 0;
+function showPlan() {
+  schedule ||= buildSchedule(state);
+  const errors = schedule.alerts.filter(a => a.level === 'error').length;
+  $('#badge').hidden = !errors;
+  $('#badge').textContent = errors;
+}
+
 function render() {
   const person = current();
   if (view === 'setup' && !setup) view = 'join';
@@ -181,10 +189,9 @@ function render() {
   }
   if (view !== 'vote') order = null;
   if (!state) return;
-  schedule ||= buildSchedule(state);
-  const errors = schedule.alerts.filter(a => a.level === 'error').length;
-  $('#badge').hidden = !errors;
-  $('#badge').textContent = errors;
+  // Working out the plan takes a moment on a phone, so where only the badge needs it, it waits.
+  clearTimeout(planTimer);
+  if (view === 'top' || view === 'plan') showPlan(); else planTimer = setTimeout(showPlan, 400);
   ({ join: renderJoin, setup: renderSetup, vote: renderVote, top: renderTop, plan: renderPlan })[view]();
 }
 
@@ -286,7 +293,8 @@ function goTo(step, more = {}) {
 
 // The same places, each a Want or Must for the same meals.
 const picksKey = id => JSON.stringify(Object.entries(state.votes[id] || {}).map(([rid, v]) => [rid, v, state.meals[id]?.[rid]]).sort());
-const picksOf = id => Object.keys(state.votes[id] || {}).length;
+const picksOf = id => Object.values(state.votes[id] || {}).filter(v => v > 0).length; // Want and Must
+const votesOf = id => Object.keys(state.votes[id] || {}).length; // including No and Heck no
 
 function renderSetup() {
   if (setup.step === 'people' && !family && !setup.newFamily) setup.step = 'family';
@@ -337,7 +345,7 @@ function renderPicksStep() {
 
 // One button for each family member whose picks differ from this person's.
 function renderCopy() {
-  const others = state.people.filter(p => me && canActFor(p) && p.id !== me && picksOf(p.id) && picksKey(p.id) !== picksKey(me));
+  const others = state.people.filter(p => me && canActFor(p) && p.id !== me && votesOf(p.id) && picksKey(p.id) !== picksKey(me));
   for (const list of document.querySelectorAll('.copy')) {
     list.replaceChildren(...others.map(p => el('button', { type: 'button', onclick: () => copyPicks(p) }, `Same picks as ${p.name}`)));
   }
@@ -345,8 +353,8 @@ function renderCopy() {
 }
 
 function copyPicks(from) {
-  const count = picksOf(me);
-  if (count && !confirm(`Replace ${current().name}'s ${count === 1 ? '1 pick' : `${count} picks`} with ${from.name}'s?`)) return;
+  const count = votesOf(me);
+  if (count && !confirm(`Replace ${current().name}'s ${count === 1 ? '1 vote' : `${count} votes`} with ${from.name}'s?`)) return;
   $('#copy-picks').open = false;
   change('PUT', 'picks', { from: from.id, to: me });
 }
@@ -376,21 +384,21 @@ function renderVote() {
   const search = $('#search').value.trim().toLowerCase();
   const names = new Map(state.people.map(p => [p.id, p.name]));
   const fans = rid => Object.entries(state.votes).filter(([, v]) => v[rid]);
-  const total = rid => fans(rid).reduce((n, [, v]) => n + v[rid], 0);
+  const total = rid => fans(rid).reduce((n, [, v]) => n + points(v[rid]), 0);
   if (order?.length !== state.restaurants.length) {
     order = [...state.restaurants].sort((a, b) => total(b.id) - total(a.id) || a.name.localeCompare(b.name)).map(r => r.id);
   }
   const rows = state.restaurants
     .filter(r => `${r.name} ${placeOf(r)}`.toLowerCase().includes(search))
-    .filter(r => area === 'All' || (area === 'My picks' ? mine[r.id] : r.area === area))
+    .filter(r => area === 'All' || (area === 'My picks' ? mine[r.id] > 0 : r.area === area))
     .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 
   const voteButton = (r, value, name, label) => el('button', {
-    className: mine[r.id] === value ? 'vote on' : 'vote',
+    className: `vote${mine[r.id] === value ? ' on' : ''}${value === NO ? ' no' : value === HECK_NO ? ' heck' : ''}`,
     ariaPressed: String(mine[r.id] === value),
     onclick: async () => {
       if (!me) { view = 'join'; render(); show('Get started or pick your name first.'); return; }
-      if (!mine[r.id]) opened = r.id;
+      if (!(mine[r.id] > 0) && value > 0) opened = r.id;
       await change('PUT', 'votes', { personId: me, restaurantId: r.id, value: mine[r.id] === value ? 0 : value, meals: myMeals(r.id) });
       if (opened === r.id) opened = '';
     },
@@ -418,13 +426,19 @@ function renderVote() {
     el('div', {},
       heading(r, join(placeOf(r), r.meals.join(', '), cost(r).replace(/(\d) /g, '$1\u00a0'))),
       fans(r.id).length ? el('small', { className: 'fans' },
-        ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => el('span', { className: v[r.id] === MUST ? 'tag must' : 'tag', title: v[r.id] === MUST ? 'Must' : 'Want' },
-          v[r.id] === MUST ? icon('heart') : null, [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
+        ...fans(r.id).sort(([, a], [, b]) => b[r.id] - a[r.id]).map(([id, v]) => voteTag(v[r.id], [names.get(id), (state.meals[id]?.[r.id] || []).join('/')].filter(Boolean).join(' · ')))) : null),
     el('div', {},
-      el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')),
-      mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null),
+      el('div', { className: 'votes scale' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must'), voteButton(r, NO, 'no', 'No'), voteButton(r, HECK_NO, 'heck', 'Heck no')),
+      mine[r.id] > 0 && r.meals.length > 1 ? mealPicker(r) : null),
     me && r.addedBy === me ? manage(r) : null)));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
+}
+
+// A person's name, marked with how they feel about the place.
+const MARKS = { [MUST]: ['heart', 'Must'], [WANT]: ['', 'Want'], [NO]: ['no', 'No'], [HECK_NO]: ['heck', 'Heck no'] };
+function voteTag(vote, label) {
+  const [mark, title] = MARKS[vote] || ['', ''];
+  return el('span', { className: vote < 0 ? 'tag against' : 'tag', title }, mark ? icon(mark) : null, label);
 }
 
 function renderTop() {
@@ -433,17 +447,16 @@ function renderTop() {
   const { ranked, score, sittings } = schedule;
   $('#top').replaceChildren(...ranked.map(rid => {
     const fans = state.people.filter(p => state.votes[p.id]?.[rid]).sort((a, b) => state.votes[b.id][rid] - state.votes[a.id][rid]);
-    const musts = fans.filter(p => state.votes[p.id][rid] === MUST).length;
-    const wants = fans.length - musts;
+    const count = vote => fans.filter(p => state.votes[p.id][rid] === vote).length;
+    const [musts, wants, noes, hecks] = [MUST, WANT, NO, HECK_NO].map(count);
     const tables = sittings.filter(s => s.restaurantId === rid);
-    const missing = fans.length - tables.reduce((n, s) => n + s.people.length, 0);
+    const missing = fans.filter(p => state.votes[p.id][rid] > 0 && !tables.some(s => s.people.includes(p.id))).length;
     const rank = 1 + ranked.filter(other => score(other) > score(rid)).length; // ties share a place
     return el('li', { className: 'card ranked' },
       el('span', { className: 'rank' }, String(rank)),
       el('div', {},
-        heading(places.get(rid), join(placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`, cost(places.get(rid)))),
-        el('small', { className: 'fans' }, ...fans.map(p => el('span', { className: 'tag' },
-          state.votes[p.id][rid] === MUST ? icon('heart') : null, names.get(p.id)))),
+        heading(places.get(rid), join(placeOf(places.get(rid)), musts && `${musts} must`, wants && `${wants} want`, noes && `${noes} no`, hecks && `${hecks} heck no`, cost(places.get(rid)))),
+        el('small', { className: 'fans' }, ...fans.map(p => voteTag(state.votes[p.id][rid], names.get(p.id)))),
         el('small', { className: 'planned' }, tables.length
           ? `Planned: ${tables.map(s => `${formatDay(s.date)} ${s.meal}`).join('; ')}${missing ? ` (${missing} left out)` : ''}`
           : 'Not in the plan')));
@@ -475,7 +488,7 @@ function renderPlan() {
       el('span', { className: 'meal' }, s.meal),
       el('div', {},
         heading(places.get(s.restaurantId), join(placeOf(places.get(s.restaurantId)), s.people.length === 1 ? '1 person' : `${s.people.length} people`, cost(places.get(s.restaurantId), [s.meal]))),
-        el('small', { className: 'fans' }, ...s.people.map(id => el('span', { className: 'tag' }, names.get(id))))))))));
+        el('small', { className: 'fans' }, ...s.people.map(id => voteTag(state.votes[id]?.[s.restaurantId], names.get(id))))))))));
   if (!sittings.length) $('#days').append(el('p', { className: 'card' }, 'Vote for some restaurants and the plan appears here.'));
 }
 
@@ -681,7 +694,7 @@ $('#setup-credits').onsubmit = async event => {
   const { name } = state.families.find(f => f.id === family);
   if (!await change('PUT', `families/${family}`, { name, adult: Number(adult.value), kid: Number(kid.value) })) return;
   // Under 3s don't need picks of their own, and nobody goes twice when joining a family that has voted.
-  const queue = state.people.filter(p => canActFor(p) && p.age !== 'under3' && (setup.queue?.includes(p.id) || !picksOf(p.id))).map(p => p.id);
+  const queue = state.people.filter(p => canActFor(p) && p.age !== 'under3' && (setup.queue?.includes(p.id) || !votesOf(p.id))).map(p => p.id);
   if (queue.length) goTo('picks', { queue, at: 0 }); else goTo('done');
 };
 $('#setup-picks-next').onclick = () => {

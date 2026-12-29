@@ -28,7 +28,8 @@ party code and PINs travel unprotected.
 Settings: `PORT` (3000), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (optional;
 without it anyone with the address can see names and dates, join, and vote).
 
-The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want as 1.
+The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want
+as 1. A No and a Heck no each take 1 away.
 
 New visitors tap **Get started**, which walks them through creating or joining a family, adding its
 people, entering dining credits and picking restaurants for each person, or copying a family member's picks (also on the **Vote** tab). Everything can be changed
@@ -53,14 +54,17 @@ docker start disney-dining
 
 ## How the plan works
 
-- Each person gets as many of their **Must** picks as their dates allow, then as many **Want**
-  picks. A test checks this against every possible arrangement on random small parties.
-- Within that, people are seated together as much as the planner can manage. This part is a good
-  guess, not a proven best.
-- Only breakfast and dinner are planned; the party isn't booking lunches.
-- One sit-down per meal per person, up to the daily limit, and no restaurant twice.
-- **Red** alerts: a must-do that cannot fit. **Yellow**: people who want the same place but can't
-  all go together. **Blue**: wants that didn't fit.
+- The party has at most two dinners a night. Everyone there that night joins one of them: the one
+  they like best, even if that's a No, but never a Heck no. Someone with no preference goes with their
+  family. If the only choices are a Heck no or somewhere they've been, they have no group that night,
+  and the plan says so.
+- Breakfast has no limit on groups, and only people who asked for it are included.
+- Must picks come first: the plan fits as many as it can, then goes for the most points. This is a
+  search, not a proof. In tests on small random parties it never missed a Must that was possible, and
+  it matched the best score about 98 times in 100.
+- One sit-down per meal per person, up to the daily limit, and no restaurant twice. Lunch isn't planned.
+- **Red** alerts: a must-do that didn't fit. **Yellow**: people who want the same place but can't
+  all go together, or someone with no dinner group. **Blue**: wants that didn't fit.
 
 ## Dining credits
 

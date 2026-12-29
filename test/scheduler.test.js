@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSchedule, tripDays, MEALS, MUST, WANT } from '../public/scheduler.js';
+import { buildSchedule, tripDays, MEALS, MUST, WANT, NO, HECK_NO, points } from '../public/scheduler.js';
 
 const person = (id, start, end = start) => ({ id, name: id, start, end });
 const place = (id, ...meals) => ({ id, name: id, area: 'x', meals });
@@ -59,52 +59,129 @@ test('meal picks are respected, and can split a group', () => {
   assert.equal(alerts[0].level, 'warning');
 });
 
-test('matches brute force on random parties: nobody loses a meal they could have had', () => {
+test('no and heck no cost the same, but only heck no keeps someone away', () => {
+  const people = ['fan1', 'fan2', 'no', 'heck', 'neutral'].map(id => person(id, '2027-03-01'));
+  const { sittings, alerts, score } = buildSchedule({
+    people,
+    restaurants: [place('r', 'dinner')],
+    votes: { fan1: { r: MUST }, fan2: { r: WANT }, no: { r: NO }, heck: { r: HECK_NO } },
+  });
+  assert.equal(score('r'), 2);
+  assert.deepEqual(sittings.map(s => s.people.sort()), [['fan1', 'fan2', 'neutral', 'no']]);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].title, /^heck: no dinner group/);
+});
+
+test('two dinner groups at most, and people avoid their no when there is another', () => {
+  const { sittings, alerts } = buildSchedule({
+    people: ['a', 'b', 'c', 'd'].map(id => person(id, '2027-03-01')),
+    restaurants: [place('r', 'dinner'), place('s', 'dinner'), place('t', 'dinner')],
+    votes: { a: { r: MUST, s: NO }, b: { s: MUST }, c: { t: WANT, r: NO }, d: { s: HECK_NO } },
+  });
+  assert.deepEqual(sittings.map(s => [s.restaurantId, s.people.sort()]).sort(), [['r', ['a', 'd']], ['s', ['b', 'c']]]);
+  assert.deepEqual(alerts.map(a => a.title), ['c: 1 "want" pick didn\'t fit']);
+});
+
+test('someone with no preference goes with their family', () => {
+  const inFamily = (id, family) => ({ ...person(id, '2027-03-01'), family });
+  const { sittings } = buildSchedule({
+    people: [inFamily('baby', 'f'), inFamily('mum', 'f'), inFamily('x', 'g'), inFamily('y', 'g'), inFamily('z', 'g')],
+    restaurants: [place('r', 'dinner'), place('s', 'dinner')],
+    votes: { mum: { r: MUST }, x: { s: MUST }, y: { s: MUST }, z: { s: MUST } },
+  });
+  assert.deepEqual(sittings.find(s => s.restaurantId === 'r').people.sort(), ['baby', 'mum']);
+});
+
+test('nobody is put in a breakfast they did not ask for', () => {
+  const { sittings } = buildSchedule({
+    people: [person('a', '2027-03-01'), person('b', '2027-03-01')],
+    restaurants: [place('r', 'breakfast')],
+    votes: { a: { r: MUST } },
+  });
+  assert.deepEqual(sittings.map(s => s.people), [['a']]);
+});
+
+test('random parties: every rule holds, and the plan matches the best found by brute force', () => {
   let seed = 7;
   const random = n => (seed = (seed * 48271) % 2147483647) % n;
-  for (let round = 0; round < 300; round++) {
-    const restaurants = Array.from({ length: 2 + random(5) }, (_, i) => {
+  let short = 0;
+  for (let round = 0; round < 150; round++) {
+    const restaurants = Array.from({ length: 2 + random(3) }, (_, i) => {
       const meals = MEALS.filter(() => random(2));
       return place(`r${i}`, ...(meals.length ? meals : ['dinner']));
     });
-    const people = Array.from({ length: 1 + random(4) }, (_, i) => {
-      const first = 1 + random(3);
+    const people = Array.from({ length: 1 + random(5) }, (_, i) => {
+      const first = 1 + random(2);
       return person(`p${i}`, `2027-03-0${first}`, `2027-03-0${first + random(2)}`);
     });
     const votes = Object.fromEntries(people.map(p =>
-      [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, MUST][random(3)]]))]));
+      [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, WANT, MUST, NO, HECK_NO][random(6)]]))]));
     const maxPerDay = 1 + random(2);
     const picks = Object.fromEntries(people.map(p =>
       [p.id, Object.fromEntries(restaurants.map(r => [r.id, r.meals.filter(() => random(2))]))]));
     const mealsOf = (p, r) => (picks[p.id][r.id].length ? picks[p.id][r.id] : r.meals);
     const { sittings } = buildSchedule({ people, restaurants, votes, meals: picks, maxPerDay });
+    const find = id => restaurants.find(r => r.id === id);
+    const dates = [...new Set(people.flatMap(p => tripDays(p.start, p.end)))];
 
+    // What a seat is worth to someone: a must-do beats any number of points.
+    const worth = (p, r, meal) => {
+      const v = votes[p.id][r.id];
+      if (v > 0) return mealsOf(p, r).includes(meal) ? (v === MUST ? 1000 : 0) + v : 0;
+      return points(v);
+    };
+    for (const d of dates) assert.ok(sittings.filter(s => s.date === d && s.meal === 'dinner').length <= 2, 'too many dinners');
+    let actual = 0;
     for (const p of people) {
       const mine = sittings.filter(s => s.people.includes(p.id));
       assert.equal(new Set(mine.map(s => s.date + s.meal)).size, mine.length, 'double booked');
       assert.equal(new Set(mine.map(s => s.restaurantId)).size, mine.length, 'repeat visit');
-      const days = tripDays(p.start, p.end);
       for (const s of mine) {
-        assert.ok(days.includes(s.date));
-        assert.ok(mealsOf(p, restaurants.find(r => r.id === s.restaurantId)).includes(s.meal), 'wrong meal');
+        assert.ok(tripDays(p.start, p.end).includes(s.date));
+        assert.notEqual(votes[p.id][s.restaurantId], HECK_NO);
+        if (s.meal === 'breakfast') assert.ok(votes[p.id][s.restaurantId] > 0 && mealsOf(p, find(s.restaurantId)).includes('breakfast'));
+        actual += worth(p, find(s.restaurantId), s.meal);
       }
-      for (const d of days) assert.ok(mine.filter(s => s.date === d).length <= maxPerDay);
+      for (const d of dates) {
+        assert.ok(mine.filter(s => s.date === d).length <= maxPerDay);
+        // Anyone free on a night with a dinner they could join is in it.
+        const open = sittings.filter(s => s.date === d && s.meal === 'dinner' && votes[p.id][s.restaurantId] !== HECK_NO && !mine.some(m => m.restaurantId === s.restaurantId));
+        if (open.length && tripDays(p.start, p.end).includes(d) && mine.filter(s => s.date === d).length < maxPerDay) assert.ok(mine.some(s => s.date === d && s.meal === 'dinner'), 'left at home');
+      }
+    }
 
-      // Score every possible plan for this person: must-dos first, then wants.
-      const chosen = restaurants.filter(r => votes[p.id][r.id]);
-      const weight = r => (votes[p.id][r.id] === MUST ? 100 : 1);
-      const best = (i, used, perDay) => {
-        if (i === chosen.length) return 0;
-        let top = best(i + 1, used, perDay);
-        for (const d of days) for (const m of mealsOf(p, chosen[i])) {
-          if (used.has(d + m) || (perDay[d] || 0) >= maxPerDay) continue;
-          top = Math.max(top, weight(chosen[i]) +
-            best(i + 1, new Set([...used, d + m]), { ...perDay, [d]: (perDay[d] || 0) + 1 }));
+    // Try every choice of dinners. Breakfasts have no limit, so they are always on offer.
+    const dinner = restaurants.filter(r => r.meals.includes('dinner'));
+    const nights = [[]];
+    dinner.forEach((r, i) => { nights.push([r]); dinner.slice(i + 1).forEach(q => nights.push([r, q])); });
+    const bestFor = (p, menu) => {
+      const days = tripDays(p.start, p.end);
+      const from = (k, been, skipped) => {
+        // Staying in is only allowed when every dinner that night is a heck no or a place they go another time.
+        if (k === days.length) return skipped.every(r => been.includes(r)) ? 0 : -Infinity;
+        const d = days[k];
+        const mornings = [null, ...restaurants.filter(r => r.meals.includes('breakfast') && votes[p.id][r.id] > 0 && mealsOf(p, r).includes('breakfast') && !been.includes(r))];
+        let top = -Infinity;
+        for (const b of mornings) {
+          const after = b ? [...been, b] : been;
+          const gain = b ? worth(p, b, 'breakfast') : 0;
+          const evenings = b && maxPerDay === 1 ? [] : menu[d].filter(r => votes[p.id][r.id] !== HECK_NO);
+          top = Math.max(top, gain + from(k + 1, after, [...skipped, ...evenings]));
+          for (const r of evenings) if (!after.includes(r)) top = Math.max(top, gain + worth(p, r, 'dinner') + from(k + 1, [...after, r], skipped));
         }
         return top;
       };
-      const actual = mine.reduce((n, s) => n + weight(restaurants.find(r => r.id === s.restaurantId)), 0);
-      assert.equal(actual, best(0, new Set(), {}), `round ${round}, ${p.id}`);
-    }
+      return from(0, [], []);
+    };
+    let best = -Infinity;
+    const tryAll = (k, menu) => {
+      if (k === dates.length) { best = Math.max(best, people.reduce((n, p) => n + bestFor(p, menu), 0)); return; }
+      for (const night of nights) tryAll(k + 1, { ...menu, [dates[k]]: night });
+    };
+    tryAll(0, {});
+    assert.ok(actual <= best, 'better than possible');
+    assert.equal(Math.floor((actual + 100) / 1000), Math.floor((best + 100) / 1000), `round ${round}: a must-do was missed`);
+    if (actual < best) short++;
   }
+  assert.ok(short <= 3, `${short} of 150 plans fell short on points`);
 });
