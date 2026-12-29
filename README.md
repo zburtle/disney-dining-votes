@@ -59,9 +59,11 @@ docker start disney-dining
 
 ## Dining credits
 
-Each person can enter how many table-service credits they have for the whole trip under **Me**.
-Once anyone has, cards show what each place costs and the **Plan** tab adds up what each person would
-use. Leave it blank for anyone not on a dining plan. Quick-service credits aren't tracked.
+People can be put in a family under **Me**, with an age group: adult (10+), kid (3–9) or under 3, the
+groups Disney uses. A family shares two pools of table-service credits for the whole trip, one for
+adults and one for kids. Anyone in the family can enter them. Once a family has credits, cards show
+what each place costs and the **Plan** tab adds up what each family would use. Someone on their own
+can be a family of one. Under 3s use no credits, and quick-service credits aren't tracked.
 
 Going over is flagged, but it doesn't change the plan: people can always pay for a meal. Costs are in
 `credits.js`, taken from Disney's restaurant pages in December 2026. Only the breakfasts and dinners

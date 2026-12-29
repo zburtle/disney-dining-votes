@@ -25,15 +25,23 @@ test('costs read naturally', () => {
   assert.equal(creditText(find('epcot-around-the-world')), '');
 });
 
-test('credits used are counted against what each person entered', () => {
-  const people = [{ id: 'few', credits: 2 }, { id: 'exact', credits: 3 }, { id: 'none' }];
-  const eat = (restaurantId, meal) => ({ restaurantId, meal, people: people.map(p => p.id) });
-  const uses = creditUse({ people, restaurants }, [
+test('a family pools adult and kid credits separately', () => {
+  const people = [
+    { id: 'a', name: 'A', family: 'f' }, { id: 'b', name: 'B', family: 'f', age: 'adult' },
+    { id: 'k', name: 'K', family: 'f', age: 'kid' }, { id: 'u', name: 'U', family: 'f', age: 'under3' },
+    { id: 'x', name: 'X' }, { id: 'z', name: 'Z', family: 'none' },
+  ];
+  const families = [{ id: 'f', adult: 6, kid: 2 }, { id: 'none', adult: 0, kid: 0 }];
+  const eat = (restaurantId, meal, ids = people.map(p => p.id)) => ({ restaurantId, meal, people: ids });
+  const uses = creditUse({ people, families, restaurants }, [
     eat('topolino-s-terrace-riviera', 'breakfast'), eat('jaleo', 'dinner'), eat('space-220', 'dinner'),
-    eat('satu-li-canteen', 'dinner'), eat('epcot-around-the-world', 'dinner'),
+    eat('satu-li-canteen', 'dinner', ['k']), eat('epcot-around-the-world', 'dinner'), eat('ohana-polynesian', 'dinner', ['x']),
   ]);
-  assert.deepEqual(uses.map(u => [u.person.id, u.used, u.over]), [['few', 3, 1], ['exact', 3, 0]]);
-  assert.deepEqual(uses[0].notCovered, ['Space 220']);
-  assert.deepEqual(uses[0].quick, ["Satu'li Canteen"]);
-  assert.deepEqual(uses[0].unknown, ['Epcot Around The World']);
+  assert.equal(uses.length, 1, 'families without credits are left out');
+  const [{ pools: [adult, kid], ...use }] = uses;
+  assert.deepEqual([adult.used, adult.total, adult.over], [6, 6, 0]);
+  assert.deepEqual([kid.used, kid.total, kid.over], [3, 2, 1], 'spare adult credits do not cover kids');
+  assert.deepEqual(adult.members, [{ name: 'A', used: 3 }, { name: 'B', used: 3 }]);
+  assert.equal(use.over, 1);
+  assert.deepEqual([use.notCovered, use.quick, use.unknown], [['Space 220'], ["Satu'li Canteen"], ['Epcot Around The World']]);
 });

@@ -44,12 +44,33 @@
             <label>First day <input name="start" type="date" required></label>
             <label>Last day <input name="end" type="date" required></label>
           </div>
-          <label>Table-service dining credits (optional)
-            <input name="credits" type="number" inputmode="numeric" min="0" max="99" step="1" autocomplete="off" placeholder="Total for your trip">
-          </label>
+          <div class="row">
+            <label>Age
+              <select name="age">
+                <option value="adult">Adult (10+)</option>
+                <option value="kid">Kid (3–9)</option>
+                <option value="under3">Under 3</option>
+              </select>
+            </label>
+            <label>Family <select name="family"></select></label>
+          </div>
+          <label id="new-family" hidden>Family name <input name="newFamily" maxlength="60" autocomplete="off" placeholder="The Smiths"></label>
           <button class="primary" id="form-submit">Join</button>
           <button type="button" id="cancel-edit" hidden>Add someone else</button>
           <button type="button" id="remove" class="danger" hidden>Remove me from the trip</button>
+        </form>
+        <form id="family-form" class="card" hidden>
+          <div>
+            <h2>Your family's dining credits</h2>
+            <small id="family-members"></small>
+          </div>
+          <label>Family name <input name="name" maxlength="60" required autocomplete="off"></label>
+          <div class="row">
+            <label>Adult credits <input name="adult" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
+            <label>Kids credits <input name="kid" type="number" inputmode="numeric" min="0" max="999" step="1" autocomplete="off" placeholder="0"></label>
+          </div>
+          <small>Table-service credits for the whole trip, added up for everyone in the family.</small>
+          <button class="primary">Save credits</button>
         </form>
       </div>
     </section>

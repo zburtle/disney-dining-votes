@@ -57,7 +57,9 @@ fieldset label { display: flex; align-items: center; gap: 0.5rem; min-height: 2.
 fieldset label > input { margin: 0; }
 
 /* Me */
-#join.editing #person-form { order: -1; }
+#join.editing #person-form, #join.editing #family-form { order: -1; }
+.group { margin-top: 0.35rem; font-weight: 600; }
+.group:first-child { margin-top: 0; }
 #people { display: grid; gap: 0.5rem; }
 .person { justify-content: space-between; gap: var(--gap); text-align: left; }
 .person span { min-width: 0; }
@@ -140,6 +142,6 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 
 /* Dining credits */
 #credits-list { display: grid; gap: var(--gap); }
-.credit { padding-top: var(--gap); border-top: 1px solid var(--line); }
+.credit { display: grid; gap: 0.35rem; padding-top: var(--gap); border-top: 1px solid var(--line); }
 .credit-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--gap); }
 .credit .danger { color: var(--red); }

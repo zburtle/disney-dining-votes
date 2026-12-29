@@ -65,7 +65,7 @@ test('join, vote, persist, and reject bad input', async t => {
   saved.meals[joined.added]['the-plaza-restaurant'] = ['breakfast'];
   saved.custom.push({ id: 'c1', name: 'Lunch spot', area: 'x', meals: ['lunch'] }, { id: 'c2', name: 'Both', area: 'x', meals: ['lunch', 'dinner'] });
   saved.maxPerDay = 3;
-  saved.people[0].plan = 'table';
+  Object.assign(saved.people[0], { plan: 'table', credits: 6 });
   await writeFile(dataFile, JSON.stringify(saved));
   ({ app, call } = await start());
   const [, state] = await call('GET', 'state');
@@ -75,7 +75,8 @@ test('join, vote, persist, and reject bad input', async t => {
   assert.equal(state.meals[joined.added]['the-plaza-restaurant'], undefined);
   assert.deepEqual(state.custom.map(r => [r.id, r.meals]), [['c2', ['dinner']]]);
   assert.equal(state.maxPerDay, 2);
-  assert.equal('plan' in state.people[0], false);
+  assert.deepEqual(state.families, [{ id: state.people[0].family, name: "Sam's family", adult: 6, kid: 0 }]);
+  assert.equal('plan' in state.people[0] || 'credits' in state.people[0], false);
   assert.ok(state.restaurants.every(r => r.meals.length && !r.meals.includes('lunch')));
 
   // Signed-in phones survive a restart, the PIN still works, and guessing is cut off.
@@ -179,7 +180,7 @@ test('only the person who added a place can edit or delete it', async t => {
   assert.equal((await call('DELETE', `restaurants/${id}`, undefined, bo.token))[0], 404);
 });
 
-test('dining credits and added costs are checked and saved', async t => {
+test('families share credits, and only members change them', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dining-'));
   const app = await createApp({ dataFile: join(dir, 'party.json') });
   await new Promise(done => app.listen(0, done));
@@ -192,15 +193,49 @@ test('dining credits and added costs are checked and saved', async t => {
     return [res.status, await res.json()];
   };
   const trip = { name: 'Sam', start: '2027-03-01', end: '2027-03-05' };
-  for (const credits of [-1, 1.5, 100, '5', 'x', true]) assert.equal((await call('POST', 'people', { ...trip, credits }))[0], 400, String(credits));
-  const [, { added }] = await call('POST', 'people', { ...trip, credits: 5 });
-  ({ token } = (await call('POST', 'pin', { personId: added, pin: '1234', create: true }))[1]);
-  const save = async body => (await call('PUT', `people/${added}`, { ...trip, ...body }))[1].people[0].credits;
-  assert.equal(await save({}), 5, 'an older page does not wipe the credits');
-  assert.equal(await save({ credits: 8 }), 8);
-  assert.equal(await save({ credits: null }), undefined);
-  assert.equal(await save({ credits: 0 }), undefined);
+  const state = async () => (await (await fetch(`http://localhost:${app.address().port}/api/state`)).json());
+  const signIn = async personId => (await call('POST', 'pin', { personId, pin: '1234', create: true }))[1].token;
+  assert.equal((await call('POST', 'people', { ...trip, age: 'teen' }))[0], 400);
+  assert.equal((await call('POST', 'people', { ...trip, family: 'nope' }))[0], 404);
+  assert.equal((await call('POST', 'people', { ...trip, newFamily: ' ' }))[0], 400);
+  assert.equal((await call('POST', 'people', { ...trip, start: 'x', newFamily: 'Smith' }))[0], 400);
+  assert.deepEqual((await state()).families, [], 'a rejected person leaves no family behind');
 
+  const [, made] = await call('POST', 'people', { ...trip, age: 'adult', newFamily: 'Smith' });
+  const family = made.families[0].id;
+  assert.equal((await call('POST', 'people', { ...trip, name: 'Cy', newFamily: 'smith' }))[0], 409);
+  const [, kid] = await call('POST', 'people', { ...trip, name: 'Kit', age: 'kid', family });
+  const [, other] = await call('POST', 'people', { ...trip, name: 'Bo' });
+  const credits = body => call('PUT', `families/${family}`, { name: 'Smith', adult: 8, kid: 4, ...body });
+  assert.equal((await credits())[0], 403);
+  token = await signIn(other.added);
+  assert.equal((await credits())[0], 400, 'not a member');
+  token = await signIn(kid.added);
+  for (const adult of [-1, 1.5, 1000, '5', null]) assert.equal((await credits({ adult }))[0], 400, String(adult));
+  assert.deepEqual((await credits())[1].families, [{ id: family, name: 'Smith', adult: 8, kid: 4 }]);
+
+  // An older page sends no family or age, which must not clear them.
+  const kit = async body => (await call('PUT', `people/${kid.added}`, { ...trip, name: 'Kit', ...body }))[1].people.find(p => p.id === kid.added);
+  assert.deepEqual([(await kit({})).family, (await kit({})).age], [family, 'kid']);
+  assert.equal((await kit({ family: '' })).family, undefined);
+  token = await signIn(made.added);
+  assert.deepEqual((await call('DELETE', `people/${made.added}`))[1].families, [], 'an empty family goes away');
+});
+
+test('an added restaurant can say what it costs in credits', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dining-'));
+  const app = await createApp({ dataFile: join(dir, 'party.json') });
+  await new Promise(done => app.listen(0, done));
+  t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
+  let token = '';
+  const call = async (method, path, body) => {
+    const res = await fetch(`http://localhost:${app.address().port}/api/${path}`, {
+      method, headers: { 'content-type': 'application/json', 'x-person-token': token }, body: JSON.stringify(body),
+    });
+    return [res.status, await res.json()];
+  };
+  const [, { added }] = await call('POST', 'people', { name: 'Sam', start: '2027-03-01', end: '2027-03-05' });
+  ({ token } = (await call('POST', 'pin', { personId: added, pin: '1234', create: true }))[1]);
   const spot = { name: 'Spot', area: 'x', meals: ['breakfast', 'dinner'] };
   assert.equal((await call('POST', 'restaurants', { ...spot, credits: 3 }))[0], 400);
   const [, { custom: [{ id, credits }] }] = await call('POST', 'restaurants', { ...spot, credits: 0 });

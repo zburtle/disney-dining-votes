@@ -130,9 +130,10 @@ const placeOf = r => r.resort || r.area;
 const heading = (r, details) => el('div', { className: 'heading' },
   el('div', {}, el('strong', {}, r.name), el('small', {}, details)),
   r.menu ? el('a', { href: r.menu, target: '_blank', rel: 'noopener noreferrer', className: 'menu', ariaLabel: `Menu for ${r.name}, opens in a new tab` }, 'Menu') : null);
-// Credit costs are only worth showing once someone has dining credits.
-const cost = (r, meals) => (state.people.some(p => p.credits) ? creditText(r, meals) : '');
+// Credit costs are only worth showing once a family has dining credits.
+const cost = (r, meals) => (state.families.some(f => f.adult || f.kid) ? creditText(r, meals) : '');
 const join = (...parts) => parts.filter(Boolean).join('\u00a0· ');
+const membersOf = f => state.people.filter(p => p.family === f.id);
 const current = () => state?.people.find(p => p.id === me);
 
 function render() {
@@ -155,12 +156,17 @@ function render() {
 
 function renderJoin() {
   $('#existing').hidden = !state.people.length;
-  $('#people').replaceChildren(...state.people.map(p => el('button', {
+  const button = p => el('button', {
     className: p.id === me ? 'person on' : 'person',
     onclick: () => { if (p.id === me) { view = 'vote'; render(); } else askPin(p); },
-  }, el('span', {}, p.name), el('small', {}, formatRange(p.start, p.end)))));
+  }, el('span', {}, p.name), el('small', {}, formatRange(p.start, p.end)));
+  const alone = state.people.filter(p => !p.family);
+  $('#people').replaceChildren(
+    ...state.families.flatMap(f => [el('small', { className: 'group' }, f.name), ...membersOf(f).map(button)]),
+    ...(alone.length && state.families.length ? [el('small', { className: 'group' }, 'No family')] : []), ...alone.map(button));
   $('#people-title').textContent = current() ? 'Switch person' : 'Who are you?';
   $('#join').classList.toggle('editing', editing);
+  renderFamilies();
   const person = current();
   $('#form-title').textContent = editing ? 'Your name and dates' : 'Add a person';
   $('#form-submit').textContent = editing ? 'Save' : 'Join';
@@ -171,11 +177,42 @@ function renderJoin() {
   }
 }
 
+// Fields are only refilled when the saved family changes, so typing isn't lost to a background refresh.
+function renderFamilies() {
+  const select = $('#person-form').elements.family;
+  const options = [['', 'None'], ...state.families.map(f => [f.id, f.name]), ['new', 'New family…']];
+  if (select.dataset.options !== JSON.stringify(options)) {
+    const { value } = select;
+    select.replaceChildren(...options.map(([id, name]) => el('option', { value: id }, name)));
+    select.value = options.some(([id]) => id === value) ? value : '';
+    select.dataset.options = JSON.stringify(options);
+  }
+  showNewFamily();
+
+  const form = $('#family-form');
+  const family = state.families.find(f => f.id === current()?.family);
+  form.hidden = !family;
+  if (!family) { form.dataset.saved = ''; return; }
+  const ages = { kid: ' (kid)', under3: ' (under 3)' };
+  $('#family-members').textContent = membersOf(family).map(p => p.name + (ages[p.age] || '')).join(', ');
+  if (form.dataset.saved !== JSON.stringify(family)) {
+    for (const key of ['name', 'adult', 'kid']) form.elements[key].value = family[key] || '';
+    form.dataset.saved = JSON.stringify(family);
+  }
+}
+
+function showNewFamily() {
+  const { family, newFamily } = $('#person-form').elements;
+  $('#new-family').hidden = family.value !== 'new';
+  newFamily.required = family.value === 'new';
+}
+
 function startEditing() {
   const person = current();
   editing = true;
   const form = $('#person-form');
-  for (const key of ['name', 'start', 'end', 'credits']) form.elements[key].value = person[key] || '';
+  for (const key of ['name', 'start', 'end', 'family']) form.elements[key].value = person[key] || '';
+  form.elements.age.value = person.age || 'adult';
   renderJoin();
 }
 
@@ -297,15 +334,19 @@ function renderPlan() {
 }
 
 function renderCredits(onlyMine) {
-  const rows = creditUse(state, schedule.sittings).filter(u => !onlyMine || u.person.id === me);
+  const rows = creditUse(state, schedule.sittings).filter(u => !onlyMine || u.family.id === current().family);
   const over = rows.filter(u => u.over).length;
   $('#credits').hidden = !rows.length;
   $('#credits summary').textContent = `Dining credits${over ? ` (${over} over)` : ''}`;
   const list = (label, names) => (names.length ? el('small', {}, `${label}: ${names.join(', ')}`) : null);
+  const pool = ({ age, total, used, over: extra, members }) => el('div', {},
+    el('div', { className: 'credit-top' }, el('span', {}, age === 'kid' ? 'Kids' : 'Adults'),
+      el('span', { className: extra ? 'danger' : '' }, `${used} of ${total} credits${extra ? `, ${extra} over` : ''}`)),
+    members.length ? el('small', {}, members.map(m => `${m.name} ${m.used}`).join(', ')) : null);
   $('#credits-list').replaceChildren(...rows.sort((a, b) => b.over - a.over).map(u => el('div', { className: 'credit' },
-    el('div', { className: 'credit-top' }, el('strong', {}, u.person.name),
-      el('span', { className: u.over ? 'danger' : '' }, `${u.used} of ${u.person.credits} credits`)),
-    u.over ? el('small', { className: 'danger' }, `${u.over} over: pay for a meal or drop one`) : null,
+    el('strong', {}, u.family.name),
+    ...u.pools.filter(p => p.total || p.used).map(pool),
+    u.over ? el('small', { className: 'danger' }, 'Pay for a meal or drop one to stay within credits') : null,
     list('Pay separately', u.notCovered), list('Uses quick-service credits', u.quick), list('Not counted', u.unknown))));
 }
 
@@ -335,10 +376,27 @@ $('#person-form').elements.start.onchange = event => {
   if (!end.value || end.value < event.target.value) end.value = event.target.value;
 };
 
+$('#person-form').elements.family.onchange = event => {
+  showNewFamily();
+  if (event.target.value === 'new') $('#person-form').elements.newFamily.focus();
+};
+
+$('#family-form').onsubmit = async event => {
+  event.preventDefault();
+  const { name, adult, kid } = event.target.elements;
+  if (await change('PUT', `families/${current().family}`, { name: name.value, adult: Number(adult.value), kid: Number(kid.value) })) {
+    document.activeElement.blur();
+    view = 'plan';
+    render();
+    $('#credits').open = true;
+    scrollTo(0, 0);
+  }
+};
+
 $('#person-form').onsubmit = async event => {
   event.preventDefault();
   const body = Object.fromEntries(new FormData(event.target));
-  body.credits = body.credits === '' ? null : Number(body.credits);
+  if (body.family === 'new') delete body.family; else delete body.newFamily;
   const wasEditing = editing;
   const result = await change(wasEditing ? 'PUT' : 'POST', wasEditing ? `people/${me}` : 'people', body);
   if (!result) return;
@@ -385,9 +443,11 @@ $('#pin form').onsubmit = async event => {
 };
 
 $('#cancel-edit').onclick = () => {
+  const { family } = current(); // the next person is often in the same one
   signOut();
   seen = '';
   render();
+  $('#person-form').elements.family.value = family || '';
 };
 
 $('#remove').onclick = async () => {

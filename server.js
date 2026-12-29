@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import seed from './restaurants.js';
 import { MEALS, WANT, MUST, tripDays } from './public/scheduler.js';
-import { COSTS } from './public/credits.js';
+import { COSTS, AGES } from './public/credits.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const files = {
@@ -18,7 +18,7 @@ const files = {
 };
 
 export async function createApp({ dataFile, partyCode = '' }) {
-  let data = { people: [], votes: {}, meals: {}, pins: {}, sessions: {}, custom: [], maxPerDay: 2 };
+  let data = { people: [], families: [], votes: {}, meals: {}, pins: {}, sessions: {}, custom: [], maxPerDay: 2 };
   try {
     data = { ...data, ...JSON.parse(await readFile(dataFile, 'utf8')) };
   } catch (error) {
@@ -37,7 +37,15 @@ export async function createApp({ dataFile, partyCode = '' }) {
     }
   };
   dropUnservedMeals();
-  for (const p of data.people) delete p.plan; // replaced by each person's own credit count
+  // Credits used to belong to each person; now a family shares them.
+  for (const p of data.people) {
+    if (p.credits && !p.family) {
+      p.family = randomUUID();
+      data.families.push({ id: p.family, name: `${p.name}'s family`, adult: p.credits, kid: 0 });
+    }
+    delete p.credits;
+    delete p.plan;
+  }
   data.maxPerDay = Math.min(data.maxPerDay, MEALS.length);
   await mkdir(dirname(dataFile), { recursive: true });
 
@@ -73,6 +81,13 @@ export async function createApp({ dataFile, partyCode = '' }) {
   };
   const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
     !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+  const familyName = (value, id) => {
+    const name = text(value, 'Family name', 60);
+    if (data.families.some(f => f.id !== id && f.name.toLowerCase() === name.toLowerCase())) fail(409, `"${name}" is already a family. Pick it from the list.`);
+    return name;
+  };
+  const creditCount = value => (Number.isInteger(value) && value >= 0 && value <= 999 ? value : fail(400, 'Dining credits must be a whole number up to 999.'));
+  const dropEmptyFamilies = () => { data.families = data.families.filter(f => data.people.some(p => p.family === f.id)); };
   const person = (body, id) => {
     const name = text(body.name, 'Name', 40);
     const { start, end } = body;
@@ -82,11 +97,21 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (data.people.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
       fail(409, `"${name}" is already on the list. Pick them under "Who are you?"`);
     }
-    // An older page doesn't send credits; leave what's saved alone. Null means not on a dining plan.
-    const { credits } = body;
-    if (credits === undefined) return { id, name, start, end };
-    if (credits !== null && !(Number.isInteger(credits) && credits >= 0 && credits <= 99)) fail(400, 'Dining credits must be a whole number up to 99.');
-    return { id, name, start, end, credits: credits || undefined };
+    const result = { id, name, start, end };
+    // An older page doesn't send these; leave what's saved alone.
+    if (body.age !== undefined) {
+      if (!AGES.includes(body.age)) fail(400, 'Choose an age group.');
+      result.age = body.age;
+    }
+    if (body.newFamily !== undefined) {
+      const family = { id: randomUUID(), name: familyName(body.newFamily), adult: 0, kid: 0 };
+      data.families.push(family); // last, so nothing is added when something else is wrong
+      result.family = family.id;
+    } else if (body.family !== undefined) {
+      if (body.family && !data.families.some(f => f.id === body.family)) fail(404, 'That family is gone. Pick another.');
+      result.family = body.family || undefined;
+    }
+    return result;
   };
   const place = (body, id) => {
     const name = text(body.name, 'Name', 60);
@@ -166,6 +191,7 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (method === 'PUT' && kind === 'people') {
       authorize(id, token);
       Object.assign(findPerson(id), person(body, id));
+      dropEmptyFamilies();
     } else if (method === 'DELETE' && kind === 'people') {
       authorize(id, token);
       data.people = data.people.filter(p => p.id !== id);
@@ -173,6 +199,12 @@ export async function createApp({ dataFile, partyCode = '' }) {
       delete data.meals[id];
       delete data.pins[id];
       delete data.sessions[id];
+      dropEmptyFamilies();
+    } else if (method === 'PUT' && kind === 'families') {
+      const me = findPerson(whoIs(token));
+      const family = data.families.find(f => f.id === id) || fail(404, 'That family is gone.');
+      if (me.family !== id) fail(400, "Only someone in this family can change it.");
+      Object.assign(family, { name: familyName(body.name, id), adult: creditCount(body.adult), kid: creditCount(body.kid) });
     } else if (method === 'PUT' && kind === 'votes') {
       authorize(body.personId, token);
       const restaurant = state().restaurants.find(r => r.id === body.restaurantId) || fail(404, 'No such restaurant.');
