@@ -66,7 +66,8 @@ docker start disney-dining
   search, not a proof. Checked against every possible plan for 1,000 small random parties with minimum
   sizes, it missed a possible Must in 10 and fell short on points in another 22. With no minimum it never
   missed a Must.
-- One sit-down per meal per person, up to the daily limit, and no restaurant twice. Lunch isn't planned.
+- One sit-down per meal per person, up to the daily limit, and no restaurant twice, except
+  Resort Cafeteria, which fills any meals still open once the rest of the plan is settled. Lunch isn't planned.
 - **Red** alerts: a must-do that didn't fit. **Yellow**: people who want the same place but can't
   all go together, or someone with no dinner group. **Blue**: wants that didn't fit.
 

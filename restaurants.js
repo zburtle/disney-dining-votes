@@ -77,6 +77,9 @@ BoardWalk|Flying Fish|D
 BoardWalk|Trattoria al Forno|BD
 `;
 
+// Places the plan may use on more than one day.
+const repeats = ['resort-cafeteria'];
+
 const meals = { B: 'breakfast', L: 'lunch', D: 'dinner' };
 
 export default list.trim().split('\n').map(line => {
@@ -84,5 +87,5 @@ export default list.trim().split('\n').map(line => {
   const [, name, resort = listedResort] = fullName.match(/^(.*?)(?: \((.*)\))?$/);
   const id = fullName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const served = [...codes].map(c => meals[c]).filter(m => MEALS.includes(m));
-  return { id, name, area, resort, menu: menuFor(id), credits: creditsFor(id, served), meals: served };
+  return { id, name, area, resort, menu: menuFor(id), repeat: repeats.includes(id) || undefined, credits: creditsFor(id, served), meals: served };
 });

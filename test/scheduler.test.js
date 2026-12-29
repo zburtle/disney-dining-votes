@@ -124,6 +124,35 @@ test('on days with fewer people than the minimum, everyone there makes a group',
   assert.deepEqual(sittings.map(s => [s.date.slice(-1), s.restaurantId, s.people.length]), [['1', 'early', 2], ['1', 'r', 2], ['2', 's', 5]]);
 });
 
+test('a breakfast must-do with too few voters says so, and does not talk about dinners', () => {
+  const { alerts } = buildSchedule({
+    people: ['Ann', 'Bob', 'Cy', 'Di', 'Ed'].map(id => person(id, '2027-03-01', '2027-03-04')),
+    restaurants: [place('castle', 'breakfast', 'dinner')],
+    votes: { Ann: { castle: MUST }, Bob: { castle: WANT }, Cy: { castle: NO } },
+    meals: { Ann: { castle: ['breakfast'] }, Bob: { castle: ['breakfast'] } },
+    minParty: 4, minAdults: 2,
+  });
+  assert.equal(alerts[0].level, 'error');
+  assert.match(alerts[0].detail, /breakfast is only for people who voted for it: Ann, Bob\. A group needs at least 4 people/);
+  assert.doesNotMatch(alerts[0].detail, /dinner/);
+});
+
+test('a repeat place fills open meals, without taking anyone from another dinner', () => {
+  const cafe = { ...place('cafe', 'breakfast', 'dinner'), repeat: true };
+  const { sittings, alerts } = buildSchedule({
+    people: ['a', 'b', 'c', 'd', 'e'].map(id => person(id, '2027-03-01', '2027-03-03')),
+    restaurants: [cafe, place('r', 'dinner')],
+    votes: { a: { cafe: WANT, r: MUST }, b: { cafe: WANT }, e: { cafe: HECK_NO } },
+    meals: { a: { cafe: ['dinner'] } },
+    minParty: 4,
+  });
+  const dinners = sittings.filter(s => s.meal === 'dinner');
+  assert.deepEqual(dinners.map(s => s.restaurantId).sort(), ['cafe', 'cafe', 'r']);
+  assert.ok(dinners.every(s => s.people.length === (s.restaurantId === 'r' ? 5 : 4)));
+  assert.equal(sittings.length, 3, 'one person is not enough for breakfast');
+  assert.deepEqual(alerts.filter(a => /cafe/.test(a.title)), []);
+});
+
 test('people with no preference make up the numbers for a second dinner', () => {
   const inFamily = (id, family) => ({ ...person(id, '2027-03-01'), family });
   const { sittings } = buildSchedule({

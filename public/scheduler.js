@@ -65,9 +65,10 @@ export function buildSchedule({ people, restaurants, votes, meals = {}, maxPerDa
   const ranked = [...totals.keys()].sort((a, b) =>
     score(b) - score(a) || byId.get(a).meals.length - byId.get(b).meals.length || byId.get(a).name.localeCompare(byId.get(b).name));
 
-  const sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults })
-    .sort((a, b) => a.date.localeCompare(b.date) || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || b.people.length - a.people.length || a.restaurantId.localeCompare(b.restaurantId));
-  return { sittings, alerts: findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minParty, minAdults }), ranked, score };
+  const sittings = arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, minAdults });
+  for (const rid of ranked) if (byId.get(rid).repeat) goAgain({ rid, sittings, people, votes, wanted, byId, maxPerDay, minParty, minAdults });
+  sittings.sort((a, b) => a.date.localeCompare(b.date) || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || b.people.length - a.people.length || a.restaurantId.localeCompare(b.restaurantId));
+  return { sittings, alerts: findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, minParty, minAdults }), ranked, score };
 }
 
 const BIG = 10000; // one more must-do beats any number of points
@@ -162,8 +163,8 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, min
   const present = offers.map((_, slot) => guests.flatMap((g, i) => (g.nights.includes(slot | 1) ? [i] : [])));
 
   // On days with fewer people or adults than the minimum, whoever is there is enough.
-  const isAdult = people.map(p => (p.age || 'adult') === 'adult');
-  const adultsIn = who => who.filter(i => isAdult[i]).length;
+  const grownUp = people.map(isAdult);
+  const adultsIn = who => who.filter(i => grownUp[i]).length;
   const least = present.map(who => Math.min(minParty, who.length));
   const leastAdults = present.map(who => Math.min(minAdults, adultsIn(who)));
   const limited = minParty > 1 || minAdults > 0;
@@ -195,7 +196,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, min
         const floats = extra && offers[slot].some(to => canMove(i, slot, r, to));
         const at = floats ? slot : slot * places.length + r;
         (floats ? floaters : heads)[at]++;
-        if (isAdult[i]) (floats ? adultFloaters : adults)[at]++;
+        if (grownUp[i]) (floats ? adultFloaters : adults)[at]++;
       }
     });
     let short = 0;
@@ -336,7 +337,7 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, min
     offers.forEach((list, slot) => {
       const adultsOk = who => adultsIn(who) >= leastAdults[slot];
       const sizeOk = who => who.length >= least[slot];
-      for (const to of list) makeUp(slot, to, adultsOk, (left, i) => isAdult[i] && adultsOk(left));
+      for (const to of list) makeUp(slot, to, adultsOk, (left, i) => grownUp[i] && adultsOk(left));
       for (const to of list) makeUp(slot, to, sizeOk, left => adultsOk(left) && sizeOk(left));
     });
     return [...tables.values()];
@@ -356,10 +357,58 @@ function arrange({ people, byId, wanted, votes, ranked, maxPerDay, minParty, min
     .map(({ slot, r, who }) => ({ date: dates[slot >> 1], meal: isDinner(slot) ? 'dinner' : 'breakfast', restaurantId: places[r], people: who.map(i => people[i].id) }));
 }
 
-function findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minParty, minAdults }) {
+const isAdult = person => (person.age || 'adult') === 'adult';
+const isThere = (person, date) => person.start <= date && date <= person.end;
+
+// Whether these people are enough for a group, given everyone who is there that day.
+function isEnough(group, there, { minParty, minAdults }) {
+  return group.length >= Math.min(minParty, there.length)
+    && group.filter(isAdult).length >= Math.min(minAdults, there.filter(isAdult).length);
+}
+
+// A place marked "repeat" can be visited on any number of days. Once everything else is settled, it
+// fills the meals still open: breakfast for those who asked for it, dinner for everyone without one.
+function goAgain({ rid, sittings, people, votes, wanted, byId, maxPerDay, minParty, minAdults }) {
+  const fans = wanted.get(rid) || [];
+  const dates = [...new Set(people.flatMap(p => tripDays(p.start, p.end)))].sort();
+  for (const date of dates) {
+    for (const meal of ['dinner', 'breakfast'].filter(m => byId.get(rid).meals.includes(m))) {
+      const there = people.filter(p => isThere(p, date));
+      const today = sittings.filter(s => s.date === date);
+      const wants = p => fans.some(v => v.person === p && v.meals.includes(meal));
+      const open = there.filter(p => {
+        const mine = today.filter(s => s.people.includes(p.id));
+        return mine.length < maxPerDay && !mine.some(s => s.meal === meal) && votes[p.id]?.[rid] !== HECK_NO && (meal === 'dinner' || wants(p));
+      });
+      const table = today.find(s => s.meal === meal && s.restaurantId === rid);
+      if (table) { table.people.push(...open.map(p => p.id)); continue; }
+      if (meal === 'dinner' && today.filter(s => s.meal === 'dinner').length >= DINNER_GROUPS) continue;
+      if (open.some(wants) && isEnough(open, there, { minParty, minAdults })) sittings.push({ date, meal, restaurantId: rid, people: open.map(p => p.id) });
+    }
+  }
+}
+
+function findAlerts({ people, byId, wanted, votes, ranked, sittings, maxPerDay, minParty, minAdults }) {
   const alerts = [];
   const name = new Map(people.map(p => [p.id, p.name]));
   const got = new Set(sittings.flatMap(s => s.people.map(p => `${p}|${s.restaurantId}`)));
+
+  // Why one place could never have had a group while this person is there. Empty if it could.
+  const tooFew = (person, rid) => {
+    const fans = wanted.get(rid);
+    const mine = fans.find(v => v.person === person).meals;
+    const days = tripDays(person.start, person.end);
+    const could = meal => p => (meal === 'dinner' ? votes[p.id]?.[rid] !== HECK_NO : fans.some(v => v.person === p && v.meals.includes(meal)));
+    const possible = mine.some(meal => days.some(date => {
+      const there = people.filter(p => isThere(p, date));
+      return isEnough(there.filter(could(meal)), there, { minParty, minAdults });
+    }));
+    if (possible) return '';
+    const needs = `A group needs ${groupNeeds({ minParty, minAdults })}.`;
+    if (mine.includes('dinner')) return `${byId.get(rid).name}: too many people said heck no, or aren't there on the same days. ${needs}`;
+    const others = people.filter(p => p !== person && could('breakfast')(p) && days.some(d => isThere(p, d))).map(p => p.name);
+    return `${byId.get(rid).name} is a breakfast pick, and breakfast is only for people who voted for it: ${[person.name, ...others].join(', ')}. ${needs}`;
+  };
 
   for (const person of people) {
     const missed = level => ranked.filter(rid =>
@@ -372,12 +421,13 @@ function findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minPart
         const only = all.filter(rid => wanted.get(rid).find(v => v.person.id === person.id).meals.join() === meal).length;
         return only > days ? `${only} must-dos are ${meal} only, but the trip has ${plural(days, meal)}.` : '';
       }).filter(Boolean);
+      const reasons = musts.map(rid => tooFew(person, rid)).filter(Boolean);
       const room = days * Math.min(maxPerDay, MEALS.length);
       if (all.length > room) limits.unshift(`${plural(all.length, 'must-do')} picked, but there's room for ${plural(room, 'meal')} (${plural(days, 'day')}, ${maxPerDay} a day).`);
       alerts.push({
         level: 'error', personId: person.id,
         title: `${person.name} can't fit ${plural(musts.length, 'must-do')}`,
-        detail: [`Left out: ${musts.map(r => byId.get(r).name).join(', ')}`, ...(limits.length ? limits : [`The plan has at most ${DINNER_GROUPS} dinners a night${minParty > 1 || minAdults ? `, and every group needs ${groupNeeds({ minParty, minAdults })}` : ''}.`])].join('\n'),
+        detail: [`Left out: ${musts.map(r => byId.get(r).name).join(', ')}`, ...reasons, ...limits, ...(reasons.length + limits.length ? [] : [`The plan has at most ${DINNER_GROUPS} dinners a night${minParty > 1 || minAdults ? `, and every group needs ${groupNeeds({ minParty, minAdults })}` : ''}.`])].join('\n'),
       });
     }
     const wants = missed(WANT);
@@ -404,7 +454,7 @@ function findAlerts({ people, byId, wanted, ranked, sittings, maxPerDay, minPart
 
   for (const rid of ranked) {
     const fans = (wanted.get(rid) || []).map(v => v.person);
-    if (fans.length < 2) continue;
+    if (fans.length < 2 || byId.get(rid).repeat) continue;
     // Merge overlapping trips into waves that could never share a table.
     const waves = [];
     for (const p of [...fans].sort((a, b) => a.start.localeCompare(b.start))) {
