@@ -19,13 +19,13 @@ docker compose up -d --build
 ```
 
 In Komodo, make a Stack from this Git repo (branch `main`, file `compose.yaml`) and, if you
-want a party code, put `PARTY_CODE` in its environment. Set `PORT` there if 3000 is taken. Deploy again to update.
+want a party code, put `PARTY_CODE` in its environment. `MIN_PARTY` goes there too. Set `PORT` there if 3000 is taken. Deploy again to update.
 
 Phones on the same Wi-Fi can use `http://<computer's address>:3000`. For family elsewhere, host it
 somewhere with a persistent disk, or put it behind a tunnel, and use HTTPS: over plain HTTP the
 party code and PINs travel unprotected.
 
-Settings: `PORT` (3000), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (optional;
+Settings: `PORT` (3000), `MIN_PARTY` (4; the fewest people in any group the plan makes, 1 for no minimum), `DATA_FILE` (`data/party.json`, back this up), `PARTY_CODE` (optional;
 without it anyone with the address can see names and dates, join, and vote).
 
 The **Top** tab ranks every restaurant with votes. A Must counts as 3 points and a Want
@@ -58,10 +58,13 @@ docker start disney-dining
   they like best, even if that's a No, but never a Heck no. Someone with no preference goes with their
   family. If the only choices are a Heck no or somewhere they've been, they have no group that night,
   and the plan says so.
+- Every group, breakfast or dinner, has at least `MIN_PARTY` people. People with no preference make up
+  the numbers where they're needed. Days with fewer people than that get no plan, and a note says which.
 - Breakfast has no limit on groups, and only people who asked for it are included.
 - Must picks come first: the plan fits as many as it can, then goes for the most points. This is a
-  search, not a proof. In tests on small random parties it never missed a Must that was possible, and
-  it matched the best score about 98 times in 100.
+  search, not a proof. Checked against every possible plan for 1,000 small random parties with a minimum
+  size, it missed a possible Must in 7 and fell short on points in another 25. With no minimum it never
+  missed a Must.
 - One sit-down per meal per person, up to the daily limit, and no restaurant twice. Lunch isn't planned.
 - **Red** alerts: a must-do that didn't fit. **Yellow**: people who want the same place but can't
   all go together, or someone with no dinner group. **Blue**: wants that didn't fit.

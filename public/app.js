@@ -489,7 +489,7 @@ function renderPlan() {
       el('div', {},
         heading(places.get(s.restaurantId), join(placeOf(places.get(s.restaurantId)), s.people.length === 1 ? '1 person' : `${s.people.length} people`, cost(places.get(s.restaurantId), [s.meal]))),
         el('small', { className: 'fans' }, ...s.people.map(id => voteTag(state.votes[id]?.[s.restaurantId], names.get(id))))))))));
-  if (!sittings.length) $('#days').append(el('p', { className: 'card' }, 'Vote for some restaurants and the plan appears here.'));
+  if (!sittings.length) $('#days').append(el('p', { className: 'card' }, schedule.ranked.length && !onlyMine ? `Nothing planned yet. Every group needs at least ${state.minParty} people.` : 'Vote for some restaurants and the plan appears here.'));
 }
 
 function renderCredits(onlyMine) {

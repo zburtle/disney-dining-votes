@@ -101,6 +101,54 @@ test('nobody is put in a breakfast they did not ask for', () => {
   assert.deepEqual(sittings.map(s => s.people), [['a']]);
 });
 
+test('a group below the minimum size is not planned, and the alert says why', () => {
+  const party = {
+    people: ['a', 'b', 'c'].map(id => person(id, '2027-03-01')),
+    restaurants: [place('r', 'dinner'), place('early', 'breakfast')],
+    votes: { a: { r: MUST, early: WANT }, b: { early: WANT } },
+  };
+  assert.deepEqual(buildSchedule({ ...party, minParty: 3 }).sittings.map(s => [s.restaurantId, s.people.length]), [['r', 3]]);
+  const { sittings, alerts } = buildSchedule({ ...party, minParty: 4 });
+  assert.deepEqual(sittings, []);
+  assert.match(alerts[0].detail, /at least 4 people/);
+  assert.ok(alerts.some(a => a.title === 'Too few people for a group of 4'));
+});
+
+test('people with no preference make up the numbers for a second dinner', () => {
+  const inFamily = (id, family) => ({ ...person(id, '2027-03-01'), family });
+  const { sittings } = buildSchedule({
+    people: [...['a', 'b', 'c', 'd', 'e', 'x'].map(id => inFamily(id, 'big')), inFamily('y', 'other'), inFamily('z', 'third')],
+    restaurants: [place('r', 'dinner'), place('s', 'dinner')],
+    votes: { a: { r: MUST }, b: { r: MUST }, c: { r: MUST }, d: { r: MUST }, z: { s: MUST } },
+    minParty: 4,
+  });
+  assert.deepEqual(sittings.map(s => [s.restaurantId, s.people.length]).sort(), [['r', 4], ['s', 4]]);
+});
+
+test('random parties: no group is ever below the minimum', () => {
+  let seed = 5;
+  const random = n => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 150; round++) {
+    const minParty = 2 + random(4);
+    const restaurants = Array.from({ length: 2 + random(6) }, (_, i) => place(`r${i}`, ...[['dinner'], ['breakfast'], MEALS][random(3)]));
+    const people = Array.from({ length: 2 + random(12) }, (_, i) => {
+      const first = 1 + random(4);
+      return { ...person(`p${i}`, `2027-03-0${first}`, `2027-03-0${first + random(4)}`), family: `f${random(4)}` };
+    });
+    const votes = Object.fromEntries(people.map(p => [p.id, Object.fromEntries(restaurants.map(r => [r.id, [0, WANT, WANT, MUST, NO, HECK_NO][random(6)]]))]));
+    const { sittings } = buildSchedule({ people, restaurants, votes, minParty });
+    for (const s of sittings) {
+      assert.ok(s.people.length >= minParty, `round ${round}: group of ${s.people.length}, minimum ${minParty}`);
+      assert.ok(s.people.every(id => votes[id][s.restaurantId] !== HECK_NO));
+    }
+    for (const p of people) {
+      const mine = sittings.filter(s => s.people.includes(p.id));
+      assert.equal(new Set(mine.map(s => s.date + s.meal)).size, mine.length, 'double booked');
+      assert.equal(new Set(mine.map(s => s.restaurantId)).size, mine.length, 'repeat visit');
+    }
+  }
+});
+
 test('random parties: every rule holds, and the plan matches the best found by brute force', () => {
   let seed = 7;
   const random = n => (seed = (seed * 48271) % 2147483647) % n;
