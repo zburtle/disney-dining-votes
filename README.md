@@ -63,7 +63,8 @@ docker start disney-dining
   It favours meals in the same area on the same day, but may still suggest two parks.
 - The plan is recalculated after every vote, so vote first and book afterwards.
 - PINs stop mix-ups and casual meddling, not a determined attacker. Whoever picks a name first
-  chooses its PIN, and anyone in the party can add restaurants or change meals per day.
+  chooses its PIN, and anyone signed in can add restaurants, and anyone at all can change meals per day.
 - The restaurant list is in `restaurants.js` and its menu links are in `menus.js`. People can
-  add a link with any restaurant they add themselves. Anyone signed in can edit or delete those
-  added restaurants (deleting removes its votes), but not the built-in ones. Check Disney's site for meal times and closures.
+  add a link with any restaurant they add themselves. Only the person
+  who added a restaurant can edit or delete it (deleting removes its votes). If they leave the trip,
+  it stays as it is. Check Disney's site for meal times and closures.

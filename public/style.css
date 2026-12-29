@@ -133,7 +133,7 @@ nav svg { display: block; width: 1.5rem; height: 1.5rem; }
 /* Padding makes the link easy to tap without pushing the card's text around. */
 .menu { flex: none; margin: -0.6rem -0.75rem; padding: 0.6rem 0.75rem; color: var(--accent); font-size: 0.9rem; font-weight: 600; text-underline-offset: 0.2em; }
 
-/* Edit and Delete, on places people added. */
+/* Edit and Delete, on places you added. */
 .manage { display: flex; justify-content: flex-end; gap: 0.5rem; margin: calc(var(--gap) * -0.5) -0.75rem -0.6rem; }
 .manage button { min-height: 2.5rem; padding: 0.3rem 0.75rem; border: 0; background: none; font-size: 0.9rem; }
 .manage button:not(.danger) { color: var(--muted); }

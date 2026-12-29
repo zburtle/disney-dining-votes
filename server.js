@@ -88,8 +88,14 @@ export async function createApp({ dataFile, partyCode = '' }) {
     if (state().restaurants.some(r => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) fail(409, 'Already listed.');
     return { id, name, area: text(body.area, 'Area', 30), menu: webLink(body.menu), meals };
   };
-  // Only places people added; the built-in list can't be changed from the app.
-  const findPlace = id => data.custom.find(r => r.id === id) || fail(404, "That place was deleted or can't be changed.");
+  // Only whoever added a place can change it; the built-in list can't be changed from the app.
+  const ownPlace = (id, token) => {
+    const me = whoIs(token);
+    const found = data.custom.find(r => r.id === id) || fail(404, "That place was deleted or can't be changed.");
+    // Not a 403: the page takes that to mean the sign-in has ended.
+    if (found.addedBy !== me) fail(400, 'Only the person who added this place can change it.');
+    return found;
+  };
   const findPerson = id => data.people.find(p => p.id === id) || fail(404, 'That person was removed.');
 
   const digest = s => createHash('sha256').update(s).digest();
@@ -127,8 +133,9 @@ export async function createApp({ dataFile, partyCode = '' }) {
     findPerson(personId);
     if (!signedInAs(personId, token)) fail(403, 'Pick your name and enter your PIN first.');
   }
-  function authorizeAnyone(token) {
-    if (!data.people.some(p => signedInAs(p.id, token))) fail(403, 'Pick your name and enter your PIN first.');
+  function whoIs(token) {
+    const person = data.people.find(p => signedInAs(p.id, token)) || fail(403, 'Pick your name and enter your PIN first.');
+    return person.id;
   }
 
   async function api(method, path, body, token) {
@@ -171,15 +178,14 @@ export async function createApp({ dataFile, partyCode = '' }) {
       if (body.value) mine[body.restaurantId] = body.value;
       else delete mine[body.restaurantId];
     } else if (method === 'POST' && kind === 'restaurants') {
+      const addedBy = whoIs(token);
       if (data.custom.length >= 100) fail(400, 'Too many added restaurants.');
-      data.custom.push(place(body, `custom-${randomUUID()}`));
+      data.custom.push({ ...place(body, `custom-${randomUUID()}`), addedBy });
     } else if (method === 'PUT' && kind === 'restaurants') {
-      authorizeAnyone(token);
-      Object.assign(findPlace(id), place(body, id));
+      Object.assign(ownPlace(id, token), place(body, id));
       dropUnservedMeals();
     } else if (method === 'DELETE' && kind === 'restaurants') {
-      authorizeAnyone(token);
-      findPlace(id);
+      ownPlace(id, token);
       data.custom = data.custom.filter(r => r.id !== id);
       for (const mine of [...Object.values(data.votes), ...Object.values(data.meals)]) delete mine[id];
     } else if (method === 'PUT' && kind === 'settings') {

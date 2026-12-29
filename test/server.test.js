@@ -103,14 +103,17 @@ test('an added restaurant can carry a menu link, but only a web address', async 
   const app = await createApp({ dataFile: join(dir, 'party.json') });
   await new Promise(done => app.listen(0, done));
   t.after(async () => { app.close(); await rm(dir, { recursive: true }); });
-  let n = 0;
+  let n = 0, token = '';
+  const post = (path, body) => fetch(`http://localhost:${app.address().port}/api/${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-person-token': token }, body: JSON.stringify(body),
+  });
   const add = async menu => {
-    const res = await fetch(`http://localhost:${app.address().port}/api/restaurants`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: `Place ${n++}`, area: 'x', meals: ['dinner'], menu }),
-    });
+    const res = await post('restaurants', { name: `Place ${n++}`, area: 'x', meals: ['dinner'], menu });
     return [res.status, (await res.json()).custom?.at(-1).menu];
   };
+  assert.equal((await add(undefined))[0], 403, 'adding needs a sign-in');
+  const { added } = await (await post('people', { name: 'Sam', start: '2027-03-01', end: '2027-03-05' })).json();
+  ({ token } = await (await post('pin', { personId: added, pin: '1234', create: true })).json());
   assert.deepEqual(await add(undefined), [200, undefined]);
   assert.deepEqual(await add(''), [200, undefined]);
   assert.deepEqual(await add('https://example.com/menu?x=1'), [200, 'https://example.com/menu?x=1']);
@@ -121,7 +124,7 @@ test('an added restaurant can carry a menu link, but only a web address', async 
   }
 });
 
-test('added places can be edited and deleted by anyone signed in, built-in ones cannot', async t => {
+test('only the person who added a place can edit or delete it', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dining-'));
   const app = await createApp({ dataFile: join(dir, 'party.json') });
   await new Promise(done => app.listen(0, done));
@@ -139,8 +142,8 @@ test('added places can be edited and deleted by anyone signed in, built-in ones 
   };
   const sam = await join1('Sam'), bo = await join1('Bo');
   const spot = { name: 'Pizza Place', area: 'Kissimmee', menu: 'example.com', meals: ['breakfast', 'dinner'] };
-  const [, { custom: [{ id }] }] = await call('POST', 'restaurants', spot);
-  await call('POST', 'restaurants', { ...spot, name: 'Other' });
+  const [, { custom: [{ id }] }] = await call('POST', 'restaurants', spot, bo.token);
+  await call('POST', 'restaurants', { ...spot, name: 'Other', addedBy: bo.id }, sam.token);
   const vote = (who, meals) => call('PUT', 'votes', { personId: who.id, restaurantId: id, value: 3, meals }, who.token);
   await vote(sam, ['breakfast']);
   await vote(bo, ['dinner']);
@@ -149,6 +152,10 @@ test('added places can be edited and deleted by anyone signed in, built-in ones 
     assert.equal((await call('PUT', `restaurants/${id}`, spot, token))[0], 403);
     assert.equal((await call('DELETE', `restaurants/${id}`, undefined, token))[0], 403);
   }
+  assert.equal((await call('PUT', `restaurants/${id}`, { ...spot, name: 'Mine' }, sam.token))[0], 400);
+  assert.equal((await call('DELETE', `restaurants/${id}`, undefined, sam.token))[0], 400);
+  const [, { custom }] = await call('GET', 'state');
+  assert.deepEqual(custom.map(c => [c.name, c.addedBy]), [['Pizza Place', bo.id], ['Other', sam.id]]);
   assert.equal((await call('PUT', 'restaurants/space-220', { ...spot, name: 'X' }, bo.token))[0], 404);
   assert.equal((await call('DELETE', 'restaurants/space-220', undefined, bo.token))[0], 404);
 
@@ -159,7 +166,7 @@ test('added places can be edited and deleted by anyone signed in, built-in ones 
   assert.equal((await put({ menu: 'javascript:alert(1)' }))[0], 400);
   const [status, edited] = await put({ name: 'pizza place', menu: '', meals: ['dinner'] });
   assert.equal(status, 200);
-  assert.deepEqual(edited.custom[0], { id, name: 'pizza place', area: 'Kissimmee', meals: ['dinner'] });
+  assert.deepEqual(edited.custom[0], { id, name: 'pizza place', area: 'Kissimmee', meals: ['dinner'], addedBy: bo.id });
   assert.equal(edited.votes[sam.id][id], 3, 'votes survive an edit');
   assert.equal(edited.meals[sam.id][id], undefined, 'a meal no longer served is dropped');
   assert.deepEqual(edited.meals[bo.id][id], ['dinner']);

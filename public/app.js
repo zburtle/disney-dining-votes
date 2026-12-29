@@ -223,7 +223,6 @@ function renderVote() {
       }, meal)))));
   };
 
-  const added = new Set(state.custom.map(r => r.id));
   const manage = r => el('div', { className: 'manage' },
     el('button', { ariaLabel: `Edit ${r.name}`, onclick: () => editPlace(r) }, 'Edit'),
     el('button', { className: 'danger', ariaLabel: `Delete ${r.name}`, onclick: () => deletePlace(r) }, 'Delete'));
@@ -237,7 +236,7 @@ function renderVote() {
     el('div', {},
       el('div', { className: 'votes' }, voteButton(r, WANT, 'check', 'Want'), voteButton(r, MUST, 'heart', 'Must')),
       mine[r.id] && r.meals.length > 1 ? mealPicker(r) : null),
-    me && added.has(r.id) ? manage(r) : null)));
+    me && r.addedBy === me ? manage(r) : null)));
   if (!rows.length) $('#restaurants').append(el('li', { className: 'card' }, 'Nothing here yet.'));
 }
 
@@ -386,6 +385,7 @@ const placeFrom = form => ({
 $('#add-form').onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
+  if (!me) { view = 'join'; render(); scrollTo(0, 0); show('Join or pick your name first.'); return; }
   if (await change('POST', 'restaurants', placeFrom(form))) form.reset();
 };
 
