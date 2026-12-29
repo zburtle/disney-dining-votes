@@ -5,10 +5,17 @@ services:
     pull_policy: build # built from this repo, not downloaded from a registry
     container_name: disney-dining
     restart: unless-stopped
+    init: true # stops promptly on redeploy
     ports:
       - "${PORT:-3000}:3000"
     environment:
       PARTY_CODE: ${PARTY_CODE:-} # optional; empty lets in anyone with the address
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     volumes:
       - data:/data # names, votes and PINs; keep this volume
 
